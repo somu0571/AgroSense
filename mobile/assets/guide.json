@@ -1,0 +1,104 @@
+[
+  {
+    "name": "Bacterial spot",
+    "labels": [
+      "Pepper__bell___Bacterial_spot",
+      "Tomato_Bacterial_spot"
+    ],
+    "symptoms": "Small brown spots on leaves and scabby fruit blemishes. Tomato spots can have yellow margins.",
+    "cause": "Xanthomonas bacteria can spread in splashes during warm, humid weather.",
+    "prevention": "Use clean transplants and avoid overhead watering.",
+    "care": "Separate affected seedlings and avoid handling wet plants.",
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-and-insect-management/bacterial-spot-of-tomato-and-pepper"
+  },
+  {
+    "name": "Early blight",
+    "labels": [
+      "Potato___Early_blight",
+      "Tomato_Early_blight"
+    ],
+    "symptoms": "Dark rings inside dry spots, often on lower leaves first.",
+    "cause": "Alternaria fungi persist in debris and spread in wet conditions.",
+    "prevention": "Rotate away from nightshades and reduce soil splash with mulch.",
+    "care": "Remove badly spotted foliage in dry weather and clean tools.",
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/early-blight-in-tomato-and-potato"
+  },
+  {
+    "name": "Late blight",
+    "labels": [
+      "Potato___Late_blight",
+      "Tomato_Late_blight"
+    ],
+    "symptoms": "Fast-growing dark patches with pale fuzzy margins underneath in humid weather.",
+    "cause": "Phytophthora infestans spreads rapidly in cool, damp weather.",
+    "prevention": "Use inspected planting material and remove volunteer plants.",
+    "care": "Avoid moving suspect plants. Ask local extension for prompt confirmation and disposal guidance.",
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/late-blight"
+  },
+  {
+    "name": "Leaf mold",
+    "labels": [
+      "Tomato_Leaf_Mold"
+    ],
+    "symptoms": "Pale yellow areas above olive, velvety patches on the leaf underside.",
+    "cause": "The fungus Passalora fulva thrives in humid, enclosed spaces.",
+    "prevention": "Space plants for air movement and water at soil level.",
+    "care": "Improve ventilation, remove infected leaves and clean supports.",
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/tomato-leaf-mold"
+  },
+  {
+    "name": "Septoria leaf spot",
+    "labels": [
+      "Tomato_Septoria_leaf_spot"
+    ],
+    "symptoms": "Many small round spots with tan centers, dark rims and sometimes black specks.",
+    "cause": "Septoria lycopersici can spread from plant debris by splashing water.",
+    "prevention": "Mulch, stake plants and keep leaves dry.",
+    "care": "Remove affected lower leaves in dry conditions and clear crop residues.",
+    "source": "https://extension.umn.edu/garden-and-home/yard-and-garden/yard-and-garden-problems/tomato-leaf-spot-diseases"
+  },
+  {
+    "name": "Two-spotted spider mites",
+    "labels": [
+      "Tomato_Spider_mites_Two_spotted_spider_mite"
+    ],
+    "symptoms": "Fine pale stippling, bronzing and delicate webbing on the underside.",
+    "cause": "Sap-feeding mites often build up in hot, dry, dusty conditions.",
+    "prevention": "Limit dust and avoid prolonged water stress.",
+    "care": "Inspect leaf undersides with a lens. Where suitable, rinse off mites and conserve natural predators.",
+    "source": "https://ipm.ucanr.edu/home-and-landscape/spider-mites/"
+  },
+  {
+    "name": "Target spot",
+    "labels": [
+      "Tomato__Target_Spot"
+    ],
+    "symptoms": "Brown spots that can enlarge into ringed lesions. Inner canopy leaves may be affected first.",
+    "cause": "Corynespora cassiicola is favored by prolonged leaf wetness.",
+    "prevention": "Reduce crowding and avoid long periods of wet foliage.",
+    "care": "Manage weeds and crop residues. Confirm the cause because other leaf spots look similar.",
+    "source": "https://ask.ifas.ufl.edu/publication/PP351"
+  },
+  {
+    "name": "Yellow leaf curl virus",
+    "labels": [
+      "Tomato__Tomato_YellowLeaf__Curl_Virus"
+    ],
+    "symptoms": "Small, yellow-edged leaves curl upward and young plants may be stunted.",
+    "cause": "Whiteflies transmit tomato yellow leaf curl virus.",
+    "prevention": "Inspect transplants for whiteflies and choose resistant cultivars where available.",
+    "care": "Consult extension about removing infected plants and managing whiteflies across the crop.",
+    "source": "https://ipm.ucanr.edu/agriculture/tomato/tomato-yellow-leaf-curl/"
+  },
+  {
+    "name": "Tomato mosaic virus",
+    "labels": [
+      "Tomato__Tomato_mosaic_virus"
+    ],
+    "symptoms": "Patches of light and dark green with distorted or narrow leaflets.",
+    "cause": "Tomato mosaic virus can spread on hands, tools and contaminated seed.",
+    "prevention": "Use clean seed and disinfect tools between plants.",
+    "care": "Keep suspect plants separate. Confirm infection before removal as there is no curative treatment.",
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/tomato-viruses"
+  }
+]

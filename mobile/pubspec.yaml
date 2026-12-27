@@ -1,0 +1,28 @@
+name: agrosense
+description: AgroSense AI farm journal and PlantVillage leaf screening.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.13.0
+dependencies:
+  flutter:
+    sdk: flutter
+  provider: ^6.1.5
+  material_ui: ^1.14.0
+  http: ^1.5.0
+  sqflite: ^2.4.2
+  flutter_secure_storage: ^10.0.0
+  image_picker: ^1.2.0
+  google_sign_in: ^7.2.0
+  firebase_core: ^4.2.0
+  firebase_messaging: ^16.0.0
+  url_launcher: ^6.3.2
+  intl: ^0.20.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
