@@ -189,9 +189,7 @@ class _ProductDetailsState extends State<ProductDetails> {
                   [
                     if (v['brand'] != '') v['brand'],
                     v['condition'],
-                    v['available']
-                        ? c.tr('In stock', 'उपलब्ध')
-                        : c.tr('Out of stock', 'अनुपलब्ध'),
+                    stock(c, v),
                   ].join(' · '),
                 ),
                 gap,
@@ -343,89 +341,367 @@ class _ProductDetailsState extends State<ProductDetails> {
 
 class ListingEditor extends StatefulWidget {
   final Json? value;
-  const ListingEditor({super.key, this.value});
+  final ImagePicker? picker;
+  const ListingEditor({super.key, this.value, this.picker});
   @override
   State<ListingEditor> createState() => _ListingEditorState();
 }
 
 class _ListingEditorState extends State<ListingEditor> {
   final form = GlobalKey<FormState>();
+  final photoField = GlobalKey<FormFieldState<List<ProductPhoto>>>();
+  final pages = PageController();
+  final moreDetails = ExpansibleController();
+  late final address = TextEditingController(text: widget.value?['location']);
   late final data = <String, dynamic>{
     for (final key in [
       'name',
       'price',
+      'quantity',
       'original',
       'brand',
-      'category',
-      'condition',
-      'available',
       'description',
       'delivery',
-      'seller',
       'contact',
       'location',
       'specifications',
       'point',
     ])
       key: widget.value?[key],
-    'crops': (widget.value?['crops'] ?? []).join(', '),
-    'category': widget.value?['category'] ?? categories.keys.first,
+    'seller':
+        widget.value?['seller'] ?? context.read<FarmState>().user?['name'],
+    'crops': (widget.value?['crops'] as List? ?? []).join(', '),
+    'category': widget.value?['category'],
     'condition': widget.value?['condition'] ?? 'New',
     'available': widget.value?['available'] ?? true,
+    'unit': widget.value?['unit'] ?? 'piece',
   };
-  XFile? file;
-  Future<void> save() async {
-    if (!form.currentState!.validate()) return;
-    final api = context.read<FarmState>().api;
-    final id = widget.value?['_id'];
-    final value = {
-      ...data,
-      'price': double.tryParse('${data['price']}'),
-      'original': double.tryParse('${data['original']}'),
-      'crops': data['crops']
-          .split(',')
-          .map((v) => v.trim())
-          .where((v) => v.isNotEmpty)
-          .toList(),
-    };
-    value.removeWhere((_, v) => v == null);
-    if (value['original'] != null && value['original'] <= value['price']) {
-      throw context.tr(
-        'Original price must exceed the sale price.',
-        'मूल कीमत अधिक होनी चाहिए।',
-      );
-    }
-    if (id == null) {
-      if (file == null) {
-        throw context.tr(
-          'Add a product photograph.',
-          'उत्पाद की फ़ोटो जोड़ें।',
-        );
-      }
-      await api.call(
-        '/products',
-        body: {'listing': jsonEncode(value)},
-        photo: file,
-      );
-    } else {
-      await api.call('/products/$id', method: 'PUT', body: value);
-      if (file != null) await api.call('/products/$id/images', photo: file);
-    }
-    if (mounted) Navigator.pop(context, true);
-  }
+  final photos = <ProductPhoto>[];
+  final clientId = submissionId();
+  bool saving = false, picking = false;
+  int active = 0;
+  String? error;
+  bool get creating => widget.value == null;
+  int get existing => widget.value?['images'] ?? 0;
 
   @override
-  Widget build(BuildContext c) {
-    Widget field(
-      String key,
-      String title, {
-      int lines = 1,
-      bool optional = false,
-      bool number = false,
-    }) => Padding(
+  void dispose() {
+    pages.dispose();
+    moreDetails.dispose();
+    address.dispose();
+    super.dispose();
+  }
+
+  List<String> crops(String text) =>
+      text.split(',').map((v) => v.trim()).where((v) => v.isNotEmpty).toList();
+
+  Future<void> save() async {
+    if (saving || picking) return;
+    final invalid = form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      if (invalid.any(
+        (field) => const [
+          ValueKey('original'),
+          ValueKey('crops'),
+        ].contains(field.widget.key),
+      )) {
+        moreDetails.expand();
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+      }
+      await Scrollable.ensureVisible(
+        invalid.first.context,
+        alignment: .16,
+        duration: motion(context),
+      );
+      return;
+    }
+    final api = context.read<FarmState>().api;
+    final id = widget.value?['_id'];
+    final value = <String, dynamic>{
+      ...data,
+      if (creating) 'clientId': clientId,
+      'price': double.parse('${data['price']}'),
+      'quantity': double.parse('${data['quantity']}'),
+      'original': double.tryParse('${data['original']}'),
+      'location': address.text.trim(),
+      'crops': crops(data['crops'] as String),
+    }..removeWhere((_, v) => v == null);
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      if (creating) {
+        final result = await api.call('/products', body: value, photos: photos);
+        if (!mounted) return;
+        if (result is! Json ||
+            result['_id'] == null ||
+            result['mine'] != true) {
+          throw ApiError('Unexpected server response.', 502);
+        }
+        setState(() => saving = false);
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            scrollable: true,
+            icon: Icon(Icons.check_circle, color: primary(c), size: 56),
+            title: Text(c.tr('Product published', 'उत्पाद प्रकाशित हुआ')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipRRect(
+                  borderRadius: curve,
+                  child: Image.memory(
+                    photos.first.bytes,
+                    height: 128,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    cacheWidth: 512,
+                  ),
+                ),
+                gap,
+                Text(result['name'], style: Theme.of(c).textTheme.titleMedium),
+                Text(
+                  '${rupees(result['price'])} · ${result['location']}',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(c),
+                child: Text(c.tr('See listing', 'उत्पाद देखें')),
+              ),
+            ],
+          ),
+        );
+      } else {
+        await api.call('/products/$id', method: 'PUT', body: value);
+        if (photos.isNotEmpty) {
+          await api.call('/products/$id/images', photos: photos);
+        }
+      }
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error = e is ApiError
+              ? context.message(e.message)
+              : context.l.generic,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> pick({bool replace = false}) async {
+    if (picking || saving) return;
+    final limit = replace || !creating ? 1 : 5 - photos.length;
+    setState(() => picking = true);
+    try {
+      final files = await (widget.picker ?? ImagePicker()).pickMultiImage(
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 86,
+        limit: limit,
+        requestFullMetadata: false,
+      );
+      if (!mounted || files.isEmpty) return;
+      if (files.length > limit) {
+        throw context.tr(
+          'Select up to $limit photos.',
+          'अधिकतम $limit फ़ोटो चुनें।',
+        );
+      }
+      final selected = <ProductPhoto>[];
+      for (final file in files) {
+        selected.add(await ProductPhoto.read(file));
+      }
+      if (!mounted) return;
+      setState(() {
+        if (replace) {
+          photos[active] = selected.single;
+        } else {
+          active = photos.length;
+          photos.addAll(selected);
+        }
+        photoField.currentState!.didChange(photos);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && pages.hasClients) pages.jumpToPage(active);
+      });
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  void removePhoto() {
+    setState(() {
+      photos.removeAt(active);
+      if (active > 0 && active == photos.length) active--;
+      photoField.currentState!.didChange(photos);
+    });
+  }
+
+  Widget photoCard(BuildContext c) => FormField<List<ProductPhoto>>(
+    key: photoField,
+    validator: (_) => creating && photos.isEmpty
+        ? c.tr('Add a product photograph.', 'उत्पाद की फ़ोटो जोड़ें।')
+        : null,
+    builder: (field) => Sheet(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  c.tr('Product photos', 'उत्पाद की फ़ोटो'),
+                  style: Theme.of(c).textTheme.titleMedium,
+                ),
+              ),
+              Text('${existing + photos.length} / 5'),
+            ],
+          ),
+          small,
+          if (existing > 0) ...[
+            SizedBox(
+              height: 68,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: existing,
+                separatorBuilder: (_, _) => wide,
+                itemBuilder: (_, index) => ClipRRect(
+                  borderRadius: curve,
+                  child: SizedBox.square(
+                    dimension: 68,
+                    child: PrivateImage(
+                      '/products/${widget.value!['_id']}/images/$index?thumbnail=1',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            small,
+          ],
+          if (photos.isNotEmpty) ...[
+            ClipRRect(
+              borderRadius: curve,
+              child: SizedBox(
+                height: 200,
+                child: PageView.builder(
+                  controller: pages,
+                  itemCount: photos.length,
+                  onPageChanged: (i) => setState(() => active = i),
+                  itemBuilder: (_, i) => Image.memory(
+                    photos[i].bytes,
+                    fit: BoxFit.cover,
+                    cacheWidth: 720,
+                    errorBuilder: (_, _, _) =>
+                        const Icon(Icons.broken_image_outlined),
+                  ),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(child: Text('${active + 1} / ${photos.length}')),
+                IconButton(
+                  tooltip: c.tr('Replace photo', 'फ़ोटो बदलें'),
+                  icon: const Icon(Icons.swap_horiz),
+                  onPressed: () => runAction(c, () => pick(replace: true)),
+                ),
+                IconButton(
+                  tooltip: c.l.clearPhoto,
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: removePhoto,
+                ),
+              ],
+            ),
+          ],
+          if (existing + photos.length < 5 && (creating || photos.isEmpty))
+            ActionButton(
+              c.tr('Add photos', 'फ़ोटो जोड़ें'),
+              Icons.add_photo_alternate_outlined,
+              pick,
+              outlined: true,
+            ),
+          small,
+          Text(
+            'JPEG, PNG, WebP · 6 MB ${c.tr('per photo', 'प्रति फ़ोटो')}',
+            style: Theme.of(c).textTheme.bodySmall,
+          ),
+          if (field.hasError)
+            Text(
+              field.errorText!,
+              style: TextStyle(color: Theme.of(c).colorScheme.error),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget categoriesField(BuildContext c) => FormField<String>(
+    initialValue: data['category'],
+    validator: (v) =>
+        v == null ? c.tr('Select a category', 'श्रेणी चुनें') : null,
+    builder: (field) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          c.tr('Category', 'श्रेणी'),
+          style: Theme.of(c).textTheme.titleMedium,
+        ),
+        small,
+        Wrap(
+          spacing: 7,
+          runSpacing: 4,
+          children: [
+            for (final e in categories.entries)
+              ChoiceChip(
+                showCheckmark: false,
+                avatar: Icon(
+                  field.value == e.key ? Icons.check_circle : e.value,
+                  size: 20,
+                ),
+                label: Text(categoryName(c, e.key), softWrap: true),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                selected: field.value == e.key,
+                onSelected: (_) {
+                  field.didChange(e.key);
+                  data['category'] = e.key;
+                },
+              ),
+          ],
+        ),
+        if (field.hasError)
+          Text(
+            field.errorText!,
+            style: TextStyle(color: Theme.of(c).colorScheme.error),
+          ),
+        gap,
+      ],
+    ),
+  );
+
+  Widget field(
+    String key,
+    String title, {
+    int lines = 1,
+    bool optional = false,
+  }) {
+    final c = context;
+    final price = key == 'price' || key == 'original';
+    return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
-        initialValue: data[key]?.toString(),
+        key: ValueKey(key),
+        controller: key == 'location' ? address : null,
+        initialValue: key == 'location' ? null : data[key]?.toString(),
         maxLines: lines,
         maxLength:
             const {
@@ -436,191 +712,335 @@ class _ListingEditorState extends State<ListingEditor> {
               'contact': 16,
               'specifications': 800,
               'delivery': 300,
+              'crops': 2400,
             }[key] ??
             80,
-        keyboardType: number
+        keyboardType: price || key == 'quantity'
             ? const TextInputType.numberWithOptions(decimal: true)
             : key == 'contact'
             ? TextInputType.phone
             : null,
-        decoration: InputDecoration(labelText: title, counterText: ''),
+        decoration: InputDecoration(
+          labelText: title,
+          counterText: '',
+          errorMaxLines: 3,
+          prefixText: price ? '₹  ' : null,
+          prefixIcon: key == 'location'
+              ? const Icon(Icons.place_outlined)
+              : null,
+        ),
         onChanged: (v) => data[key] = v.trim(),
         validator: (input) {
           final v = input?.trim() ?? '';
           if (optional && v.isEmpty) return null;
+          if (v.isEmpty) return c.tr('Required', 'आवश्यक');
           if (key == 'contact' && !RegExp(r'^\+?[0-9]{7,15}$').hasMatch(v)) {
             return c.tr('Use 7–15 digits', '7–15 अंक लिखें');
           }
-          if (v.isEmpty ||
-              number &&
-                  ((double.tryParse(v) ?? 0) <= 0 ||
-                      !double.parse(v).isFinite)) {
-            return c.tr('Check this field', 'जानकारी जाँचें');
+          if (price || key == 'quantity') {
+            final number = double.tryParse(v);
+            if (number == null ||
+                !number.isFinite ||
+                number <= 0 ||
+                number > 1e9 ||
+                price &&
+                    !RegExp(r'^(?:\d+\.?\d{0,2}|\.\d{1,2})$').hasMatch(v)) {
+              return price
+                  ? c.tr(
+                      'Enter a positive price with up to two decimals',
+                      'सही कीमत लिखें (दो दशमलव तक)',
+                    )
+                  : c.tr('Enter a positive quantity', 'सही मात्रा लिखें');
+            }
+            if (key == 'original' &&
+                number <= (double.tryParse('${data['price']}') ?? 0)) {
+              return c.tr(
+                'Original price must exceed the sale price.',
+                'मूल कीमत अधिक होनी चाहिए।',
+              );
+            }
+          }
+          if (key == 'crops' &&
+              (crops(v).length > 30 ||
+                  crops(v).any((crop) => crop.length > 80))) {
+            return c.tr(
+              'Up to 30 crops, 80 characters each',
+              'अधिकतम 30 फ़सलें, प्रत्येक 80 अक्षर',
+            );
           }
           return null;
         },
       ),
     );
-    final initial = data['point'] == null ? null : productPoint(data);
-    return Scaffold(
-      appBar: AppBar(title: Text(c.tr('Product listing', 'उत्पाद विवरण'))),
-      body: SafeArea(
-        child: Frame(
-          Form(
-            key: form,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    c.tr(
-                      'Other members can see this information, including your business phone and location.',
-                      'दूसरे सदस्य व्यापार का नंबर और स्थान सहित यह जानकारी देख सकेंगे।',
-                    ),
-                  ),
-                  gap,
-                  if ((widget.value?['images'] ?? 0) < 5)
-                    ActionButton(
-                      file?.name ?? c.tr('Add product photo', 'फ़ोटो जोड़ें'),
-                      Icons.add_photo_alternate_outlined,
-                      () async {
-                        final picked = await ImagePicker().pickImage(
-                          source: ImageSource.gallery,
-                          maxWidth: 1400,
-                          maxHeight: 1400,
-                          imageQuality: 89,
-                        );
-                        if (mounted && picked != null) {
-                          setState(() => file = picked);
-                        }
-                      },
-                      outlined: true,
-                    ),
-                  gap,
-                  field('name', c.tr('Product name', 'उत्पाद का नाम')),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: data['category'],
-                    items: [
-                      for (final key in categories.keys)
-                        DropdownMenuItem(
-                          value: key,
-                          child: Text(categoryName(c, key)),
-                        ),
-                    ],
-                    onChanged: (v) => data['category'] = v,
-                  ),
-                  gap,
-                  field(
-                    'brand',
-                    c.tr('Brand (optional)', 'ब्रांड (वैकल्पिक)'),
-                    optional: true,
-                  ),
-                  field('price', c.tr('Price ₹', 'कीमत ₹'), number: true),
-                  field(
-                    'original',
-                    c.tr(
-                      'Original price ₹ (optional)',
-                      'मूल कीमत ₹ (वैकल्पिक)',
-                    ),
-                    optional: true,
-                    number: true,
-                  ),
-                  Wrap(
-                    spacing: 8,
+  }
+
+  Future<void> selectLocation() async {
+    FocusScope.of(context).unfocus();
+    String? label;
+    final selected = await open<String>(
+      context,
+      FarmMap(
+        picker: true,
+        initial: data['point'] == null ? null : productPoint(data),
+        label: data['point'] == null ? null : address.text,
+        onAddress: (name) => label = name,
+      ),
+    );
+    final p = coordinates(selected);
+    if (!mounted || p == null) return;
+    setState(() {
+      data['point'] = [p.longitude, p.latitude];
+      address.text = (label?.isNotEmpty == true ? label! : pointText(p))
+          .characters
+          .take(180)
+          .toString();
+    });
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final title = Theme.of(c).textTheme.titleMedium;
+    return PopScope(
+      canPop: !saving,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            creating
+                ? c.tr('Sell product', 'उत्पाद बेचें')
+                : c.tr('Edit listing', 'उत्पाद बदलें'),
+          ),
+        ),
+        body: SafeArea(
+          child: Frame(
+            AbsorbPointer(
+              absorbing: saving || picking,
+              child: Form(
+                key: form,
+                autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final condition in ['New', 'Used'])
-                        ChoiceChip(
-                          label: Text(condition),
-                          selected: data['condition'] == condition,
-                          onSelected: (_) =>
-                              setState(() => data['condition'] = condition),
+                      photoCard(c),
+                      gap,
+                      Sheet(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            field(
+                              'name',
+                              c.tr('Product name', 'उत्पाद का नाम'),
+                            ),
+                            categoriesField(c),
+                            field(
+                              'description',
+                              c.tr('Description', 'विवरण'),
+                              lines: 3,
+                            ),
+                            field('price', c.tr('Price ₹', 'कीमत ₹')),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: field(
+                                    'quantity',
+                                    c.tr('Quantity', 'मात्रा'),
+                                  ),
+                                ),
+                                wide,
+                                SizedBox(
+                                  width: 106,
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    initialValue: data['unit'],
+                                    decoration: InputDecoration(
+                                      labelText: c.tr('Unit', 'इकाई'),
+                                    ),
+                                    items: [
+                                      for (final unit in units.keys)
+                                        DropdownMenuItem(
+                                          value: unit,
+                                          child: Text(
+                                            c.hindi ? units[unit]! : unit,
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged: (value) => data['unit'] = value,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                for (final condition in ['New', 'Used'])
+                                  ChoiceChip(
+                                    label: Text(
+                                      condition == 'New'
+                                          ? c.tr('New', 'नया')
+                                          : c.tr('Used', 'पुराना'),
+                                    ),
+                                    selected: data['condition'] == condition,
+                                    onSelected: (_) => setState(
+                                      () => data['condition'] = condition,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(c.tr('In stock', 'उपलब्ध')),
+                              value: data['available'],
+                              onChanged: (v) =>
+                                  setState(() => data['available'] = v),
+                            ),
+                            ExpansionTile(
+                              controller: moreDetails,
+                              tilePadding: EdgeInsets.zero,
+                              maintainState: true,
+                              initiallyExpanded: !creating,
+                              title: Text(c.tr('More details', 'अधिक जानकारी')),
+                              children: [
+                                small,
+                                field(
+                                  'brand',
+                                  c.tr('Brand (optional)', 'ब्रांड (वैकल्पिक)'),
+                                  optional: true,
+                                ),
+                                field(
+                                  'original',
+                                  c.tr(
+                                    'Original price ₹ (optional)',
+                                    'मूल कीमत ₹ (वैकल्पिक)',
+                                  ),
+                                  optional: true,
+                                ),
+                                field(
+                                  'specifications',
+                                  c.tr(
+                                    'Specifications (optional)',
+                                    'विशेषताएँ (वैकल्पिक)',
+                                  ),
+                                  optional: true,
+                                  lines: 2,
+                                ),
+                                field(
+                                  'crops',
+                                  c.tr(
+                                    'Crops separated by commas',
+                                    'फ़सलें अल्पविराम से अलग करें',
+                                  ),
+                                  optional: true,
+                                ),
+                                field(
+                                  'delivery',
+                                  c.tr(
+                                    'Delivery or pickup (optional)',
+                                    'डिलीवरी (वैकल्पिक)',
+                                  ),
+                                  optional: true,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      gap,
+                      Sheet(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              c.tr('Seller & pickup', 'विक्रेता और स्थान'),
+                              style: title,
+                            ),
+                            small,
+                            Text(
+                              c.tr(
+                                'Members can see your business phone and location.',
+                                'सदस्य आपका व्यापार नंबर और स्थान देख सकेंगे।',
+                              ),
+                            ),
+                            gap,
+                            field(
+                              'seller',
+                              c.tr('Seller or shop name', 'दुकान का नाम'),
+                            ),
+                            field(
+                              'contact',
+                              c.tr('Business phone', 'व्यापार का नंबर'),
+                            ),
+                            field(
+                              'location',
+                              c.tr('Shop address', 'दुकान का पता'),
+                            ),
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Mark(Icons.map_outlined),
+                              title: Text(
+                                c.tr('Choose on map', 'नक्शे पर चुनें'),
+                              ),
+                              subtitle: data['point'] == null
+                                  ? null
+                                  : Text(productPoint(data)),
+                              trailing: data['point'] == null
+                                  ? const Icon(Icons.chevron_right)
+                                  : IconButton(
+                                      tooltip: c.l.remove,
+                                      onPressed: () =>
+                                          setState(() => data['point'] = null),
+                                      icon: const Icon(Icons.close),
+                                    ),
+                              onTap: selectLocation,
+                            ),
+                          ],
+                        ),
+                      ),
+                      gap,
+                      if (error != null) ...[
+                        Text(
+                          error!,
+                          style: TextStyle(
+                            color: Theme.of(c).colorScheme.error,
+                          ),
+                        ),
+                        small,
+                      ],
+                      if (saving) ...[const LinearProgressIndicator(), small],
+                      ActionButton(
+                        saving
+                            ? c.tr('Saving listing…', 'उत्पाद सहेज रहे हैं…')
+                            : creating
+                            ? c.tr('Publish product', 'प्रकाशित करें')
+                            : c.l.save,
+                        Icons.check,
+                        save,
+                      ),
+                      if (!creating)
+                        TextButton(
+                          onPressed: () => runAction(c, () async {
+                            final api = c.read<FarmState>().api;
+                            if (!await confirm(
+                              c,
+                              c.l.remove,
+                              widget.value!['name'],
+                            )) {
+                              return;
+                            }
+                            await api.call(
+                              '/products/${widget.value!['_id']}',
+                              method: 'DELETE',
+                            );
+                            if (c.mounted) Navigator.pop(c, false);
+                          }),
+                          child: Text(c.l.remove),
                         ),
                     ],
                   ),
-                  SwitchListTile(
-                    title: Text(c.tr('In stock', 'उपलब्ध')),
-                    value: data['available'],
-                    onChanged: (v) => setState(() => data['available'] = v),
-                  ),
-                  field('description', c.tr('Description', 'विवरण'), lines: 3),
-                  field(
-                    'specifications',
-                    c.tr('Specifications (optional)', 'विशेषताएँ (वैकल्पिक)'),
-                    optional: true,
-                    lines: 2,
-                  ),
-                  field(
-                    'crops',
-                    c.tr(
-                      'Crops separated by commas',
-                      'फ़सलें अल्पविराम से अलग करें',
-                    ),
-                    optional: true,
-                  ),
-                  field(
-                    'delivery',
-                    c.tr('Delivery or pickup (optional)', 'डिलीवरी (वैकल्पिक)'),
-                    optional: true,
-                  ),
-                  field('seller', c.tr('Seller or shop name', 'दुकान का नाम')),
-                  field('contact', c.tr('Business phone', 'व्यापार का नंबर')),
-                  field('location', c.tr('Shop address', 'दुकान का पता')),
-                  ListTile(
-                    leading: const Icon(Icons.map_outlined),
-                    title: Text(
-                      initial ?? c.tr('Add a map pin', 'नक्शे पर पिन लगाएँ'),
-                    ),
-                    trailing: initial == null
-                        ? null
-                        : IconButton(
-                            onPressed: () =>
-                                setState(() => data['point'] = null),
-                            icon: const Icon(Icons.close),
-                          ),
-                    onTap: () async {
-                      final p = coordinates(
-                        await open<String>(
-                          c,
-                          FarmMap(picker: true, initial: initial),
-                        ),
-                      );
-                      if (mounted && p != null) {
-                        setState(
-                          () => data['point'] = [p.longitude, p.latitude],
-                        );
-                      }
-                    },
-                  ),
-                  gap,
-                  ActionButton(
-                    widget.value == null
-                        ? c.tr('Publish product', 'प्रकाशित करें')
-                        : c.l.save,
-                    Icons.check,
-                    save,
-                  ),
-                  if (widget.value != null)
-                    TextButton(
-                      onPressed: () => runAction(c, () async {
-                        final api = c.read<FarmState>().api;
-                        if (!await confirm(
-                          c,
-                          c.l.remove,
-                          widget.value!['name'],
-                        )) {
-                          return;
-                        }
-                        await api.call(
-                          '/products/${widget.value!['_id']}',
-                          method: 'DELETE',
-                        );
-                        if (c.mounted) Navigator.pop(c, false);
-                      }),
-                      child: Text(c.l.remove),
-                    ),
-                ],
+                ),
               ),
             ),
           ),

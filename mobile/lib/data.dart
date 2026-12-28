@@ -17,6 +17,7 @@ const languages = ['English', 'Hindi'];
 const googleId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
 const usePush = bool.fromEnvironment('ENABLE_FCM');
 const _configuredApiUrl = String.fromEnvironment('API_URL');
+const usbApiUrl = 'http://127.0.0.1:3000';
 bool get serverSelectable =>
     _configuredApiUrl.isEmpty &&
     !kIsWeb &&
@@ -41,10 +42,11 @@ String get apiUrl {
   if (_configuredApiUrl.isNotEmpty) {
     return _configuredApiUrl.replaceFirst(RegExp(r'/+$'), '');
   }
+  if (kReleaseMode) {
+    return kIsWeb && Uri.base.scheme == 'https' ? Uri.base.origin : '';
+  }
   return !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-      ? kReleaseMode
-            ? 'http://127.0.0.1:3000'
-            : 'http://10.0.2.2:3000'
+      ? 'http://10.0.2.2:3000'
       : 'http://localhost:3000';
 }
 
@@ -56,6 +58,33 @@ class ApiError implements Exception {
   String toString() => message;
 }
 
+class ProductPhoto {
+  final Uint8List bytes;
+  final String format;
+  ProductPhoto._(this.bytes, this.format);
+
+  static Future<ProductPhoto> read(XFile file) async {
+    const maxSize = 6 * 1024 * 1024;
+    if (await file.length() > maxSize) {
+      throw ApiError('Choose an image under 6 MB.', 413);
+    }
+    final bytes = await file.readAsBytes();
+    if (bytes.length > maxSize) {
+      throw ApiError('Choose an image under 6 MB.', 413);
+    }
+    final format = switch (bytes) {
+      [255, 216, 255, ...] => 'jpeg',
+      [137, 80, 78, 71, 13, 10, 26, 10, ...] => 'png',
+      [82, 73, 70, 70, _, _, _, _, 87, 69, 66, 80, ...] => 'webp',
+      _ => throw ApiError('Choose a JPEG, PNG or WebP image.', 422),
+    };
+    return ProductPhoto._(bytes, format);
+  }
+}
+
+String submissionId() =>
+    base64Url.encode(List.generate(18, (_) => Random.secure().nextInt(256)));
+
 class Api {
   String? token;
   String endpoint = apiUrl;
@@ -66,11 +95,29 @@ class Api {
     String method = 'GET',
     Json? body,
     XFile? photo,
+    List<ProductPhoto>? photos,
   }) async {
-    final uri = Uri.parse('$endpoint$path');
+    if (endpoint.isEmpty) throw ApiError('Select a server before signing in.');
+    final uri = Uri.parse('${validatedEndpoint(endpoint)}$path');
+    final bearer = token;
     try {
       final http.BaseRequest req;
-      if (photo != null) {
+      if (photos != null) {
+        if (photos.isEmpty || photos.length > 5) {
+          throw ApiError('Choose one to five product photos.', 422);
+        }
+        req = http.MultipartRequest('POST', uri)
+          ..fields.addAll({if (body != null) 'listing': jsonEncode(body)})
+          ..files.addAll([
+            for (final (index, image) in photos.indexed)
+              http.MultipartFile.fromBytes(
+                'image',
+                image.bytes,
+                filename: 'product-$index.${image.format}',
+                contentType: http.MediaType('image', image.format),
+              ),
+          ]);
+      } else if (photo != null) {
         final data = await photo.readAsBytes();
         if (data.length > 16 * 1024 * 1024) {
           throw ApiError('Invalid upload or file too large.', 413);
@@ -102,12 +149,18 @@ class Api {
         req = request;
       }
       req.followRedirects = false;
-      if (token != null) req.headers['Authorization'] = 'Bearer $token';
+      if (bearer != null) req.headers['Authorization'] = 'Bearer $bearer';
       final response = await client
           .send(req)
           .then(http.Response.fromStream)
           .timeout(
-            Duration(seconds: photo == null && path != '/chat' ? 18 : 55),
+            Duration(
+              seconds: photos != null
+                  ? 35 * photos.length + 20
+                  : photo == null && path != '/chat'
+                  ? 18
+                  : 55,
+            ),
           );
       if (response.statusCode == 204) return null;
       if (response.statusCode >= 300 && response.statusCode < 400) {
@@ -117,16 +170,26 @@ class Api {
           response.headers['content-type']?.startsWith('image/jpeg') == true) {
         return response.bodyBytes;
       }
-      final result = jsonDecode(utf8.decode(response.bodyBytes));
       if (response.statusCode >= 400) {
+        dynamic result;
+        try {
+          result = jsonDecode(utf8.decode(response.bodyBytes));
+        } on FormatException {
+          // A reverse proxy may return a plain-text or HTML error.
+        }
         throw ApiError(
           result is Json && result['error'] is String
               ? result['error']
-              : 'Request failed',
+              : switch (response.statusCode) {
+                  401 => 'Please sign in again.',
+                  413 => 'Invalid upload or file too large.',
+                  429 => 'Too many requests. Try again later.',
+                  _ => 'Request failed',
+                },
           response.statusCode,
         );
       }
-      return result;
+      return jsonDecode(utf8.decode(response.bodyBytes));
     } on ApiError {
       rethrow;
     } on FormatException {
@@ -402,14 +465,16 @@ class FarmState extends ChangeNotifier {
       await cache.open();
       language = await cache.secure.read(key: 'language') ?? 'English';
       dark = await cache.secure.read(key: 'theme') == 'dark';
-      if (serverSelectable) {
-        api.endpoint = validatedEndpoint(
-          await cache.secure.read(key: 'endpoint') ?? apiUrl,
-        );
-      }
       final session = await cache.secure.read(key: 'session');
-      if (session != null) {
-        final saved = jsonDecode(session);
+      final saved = session == null ? null : jsonDecode(session) as Json;
+      if (serverSelectable) {
+        final server =
+            await cache.secure.read(key: 'endpoint') ??
+            saved?['endpoint'] ??
+            apiUrl;
+        api.endpoint = server == '' ? '' : validatedEndpoint(server);
+      }
+      if (saved != null && api.endpoint.isNotEmpty) {
         final sameServer = (saved['endpoint'] ?? apiUrl) == api.endpoint;
         final data = sameServer ? await cache.load(saved['id']) : null;
         if (data != null) {

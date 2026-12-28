@@ -22,7 +22,7 @@ test("seller, buyer, places, saved uncertain scans and chat boundaries", async (
       upload: async (_, folder) => {
         const photo = folder + "-" + uploads.size;
         uploads.add(photo);
-        return { photo };
+        return { photo, photoUrl: "https://example.org/" + photo };
       },
       image: async (photo) => Buffer.from(photo),
       remove: async (key) => uploads.delete(key),
@@ -72,6 +72,7 @@ test("seller, buyer, places, saved uncertain scans and chat boundaries", async (
     name: "Test packet",
     category: "Seeds",
     price: 50,
+    quantity: 2,
     original: 80,
     condition: "New",
     available: true,

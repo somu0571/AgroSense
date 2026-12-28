@@ -22,6 +22,8 @@ import 'insights.dart';
 import 'scan.dart';
 import 'weather.dart';
 
+part 'location_search.dart';
+
 LatLng? coordinates(String? value) {
   final parts = value?.split(',');
   if (parts == null || parts.length != 2) return null;
@@ -55,9 +57,11 @@ class FarmMap extends StatefulWidget {
   final bool picker;
   final String? initial, label;
   final bool saved, nearby;
+  final ValueChanged<String?>? onAddress;
   const FarmMap({
     super.key,
     this.picker = false,
+    this.onAddress,
     this.initial,
     this.label,
     this.saved = false,
@@ -68,7 +72,10 @@ class FarmMap extends StatefulWidget {
 }
 
 class _FarmMapState extends State<FarmMap> {
-  final query = TextEditingController();
+  MapGeocoder? geocoder;
+  final searchKey = GlobalKey<_LocationSearchState>();
+  Widget? mapView;
+  LatLng? pendingFocus;
   final client = http.Client();
   MapLibreMapController? controller;
   Json? settings;
@@ -76,22 +83,19 @@ class _FarmMapState extends State<FarmMap> {
   String? place;
   bool loading = true,
       failed = false,
-      searching = false,
+      locating = false,
       projecting = false,
       again = false;
   int sequence = 0;
-  Timer? timer, debounce;
+  Timer? timer;
   StreamSubscription<Position>? gps;
   LatLng? device;
   final layers = <String>{'farms', 'saved'};
   final businesses = <String, List<Json>>{};
   final pending = <String>{};
-  final searchFocus = FocusNode();
   final sheet = DraggableScrollableController();
   bool controls = false;
   String? style;
-  int request = 0;
-  List<Json> suggestions = [];
   static const services = {
     'shops': 'agricultural shop',
     'seeds': 'seed supplier',
@@ -119,10 +123,6 @@ class _FarmMapState extends State<FarmMap> {
       device ??
       coordinates(s.farm?['location']) ??
       controller?.cameraPosition?.target;
-  void focusChanged() {
-    if (mounted) setState(() {});
-  }
-
   Iterable<Json> get discover => businesses.entries
       .where((entry) => layers.contains(entry.key))
       .expand((entry) => entry.value);
@@ -132,7 +132,6 @@ class _FarmMapState extends State<FarmMap> {
     super.initState();
     pin = coordinates(widget.initial);
     place = widget.label;
-    searchFocus.addListener(focusChanged);
     if (widget.saved) layers.remove('farms');
     initMap();
   }
@@ -141,10 +140,8 @@ class _FarmMapState extends State<FarmMap> {
   void dispose() {
     timer?.cancel();
     gps?.cancel();
-    debounce?.cancel();
-    searchFocus.dispose();
+    controller = null;
     sheet.dispose();
-    query.dispose();
     client.close();
     super.dispose();
   }
@@ -153,6 +150,8 @@ class _FarmMapState extends State<FarmMap> {
     timer?.cancel();
     setState(() {
       settings = null;
+      mapView = null;
+      geocoder = null;
       failed = false;
       loading = true;
       controller = null;
@@ -165,6 +164,9 @@ class _FarmMapState extends State<FarmMap> {
       if (!mounted) return;
       setState(() {
         settings = data;
+        if (data['geocoding'] == true) {
+          geocoder = MapGeocoder(client, data['key']);
+        }
         style ??= data['style'];
       });
       final state = context.read<FarmState>();
@@ -193,6 +195,7 @@ class _FarmMapState extends State<FarmMap> {
       loading = false;
       failed = true;
       controller = null;
+      mapView = null;
       settings = null;
     });
   }
@@ -211,14 +214,19 @@ class _FarmMapState extends State<FarmMap> {
     'pin': ?pin,
   };
   Future<void> centerRegion(String town) async {
+    final service = geocoder;
+    final id = sequence;
+    if (service == null) return;
     try {
-      final rows = await geocode(town);
-      if (mounted && rows.isNotEmpty && pin == null && device == null) {
-        final a = rows.first['center'];
-        await choose(
-          LatLng(a[1].toDouble(), a[0].toDouble()),
-          name: rows.first['place_name'],
-        );
+      final rows = await service.find(town, context.hindi);
+      if (mounted &&
+          service == geocoder &&
+          id == sequence &&
+          rows.isNotEmpty &&
+          pin == null &&
+          device == null &&
+          searchKey.currentState?.focus.hasFocus != true) {
+        await choose(rows.first.point, name: rows.first.address);
         if (widget.nearby) refreshLayers();
       }
     } catch (_) {}
@@ -260,7 +268,11 @@ class _FarmMapState extends State<FarmMap> {
 
   Future<void> focusPoint(LatLng p, {double zoom = 14}) async {
     final ctrl = controller;
-    if (ctrl == null || loading) return;
+    if (ctrl == null || loading) {
+      pendingFocus = p;
+      return;
+    }
+    pendingFocus = null;
     final target = CameraUpdate.newLatLngZoom(p, zoom);
     try {
       if (MediaQuery.disableAnimationsOf(context)) {
@@ -273,38 +285,10 @@ class _FarmMapState extends State<FarmMap> {
       }
       await project();
     } catch (_) {
-      if (mounted) tell(context, context.l.mapDown);
+      if (mounted && controller == ctrl) {
+        tell(context, ApiError(context.l.mapDown));
+      }
     }
-  }
-
-  Future<List<Json>> geocode(
-    String value, {
-    bool reverse = false,
-    LatLng? nearby,
-  }) async {
-    if (settings?['geocoding'] != true) return [];
-    final response = await client
-        .get(
-          nearby == null
-              ? geocodeUri(
-                  value,
-                  settings!['key'],
-                  context.hindi,
-                  reverse: reverse,
-                )
-              : Uri.https('api.maptiler.com', '/geocoding/$value.json', {
-                  'key': settings!['key'],
-                  'language': context.hindi ? 'hi' : 'en',
-                  'types': 'poi',
-                  'limit': '10',
-                  'proximity': '${nearby.longitude},${nearby.latitude}',
-                }),
-        )
-        .timeout(const Duration(seconds: 10));
-    if (response.statusCode != 200) throw const FormatException();
-    return FarmState.rows(
-      jsonDecode(utf8.decode(response.bodyBytes))['features'],
-    );
   }
 
   Future<void> choose(LatLng p, {String? name, bool move = true}) async {
@@ -312,12 +296,11 @@ class _FarmMapState extends State<FarmMap> {
     setState(() {
       pin = p;
       place = name;
-      suggestions = [];
-      searchFocus.unfocus();
-      debounce?.cancel();
-      request++;
+      pendingFocus = null;
+      positions.remove('pin');
     });
-    if (sheet.isAttached && sheet.size < .32) {
+    searchKey.currentState?.focus.unfocus();
+    if (sheet.isAttached && (sheet.size < .32 || sheet.size > .45)) {
       sheet.animateTo(
         .38,
         duration: const Duration(milliseconds: 230),
@@ -326,76 +309,26 @@ class _FarmMapState extends State<FarmMap> {
     }
     unawaited(project());
     if (move) unawaited(focusPoint(p));
-    if (name != null || settings?['geocoding'] != true) return;
+    final service = geocoder;
+    if (name != null || service == null) return;
     try {
-      final results = await geocode(
+      final results = await service.find(
         '${p.longitude},${p.latitude}',
+        context.hindi,
         reverse: true,
       );
       if (mounted && id == sequence) {
-        setState(() => place = results.firstOrNull?['place_name']);
+        setState(() => place = results.firstOrNull?.address);
       }
     } catch (_) {
-      if (mounted && id == sequence) tell(context, context.l.mapDown);
-    }
-  }
-
-  Future<void> search() async {
-    FocusScope.of(context).unfocus();
-    final text = query.text.trim();
-    debounce?.cancel();
-    request++;
-    if (text.isNotEmpty) {
-      unawaited(context.read<FarmState>().rememberSearch('map', text));
-    }
-    final point = coordinates(text);
-    if (point != null) {
-      await choose(point);
-      return;
-    }
-    if (settings?['geocoding'] != true || text.isEmpty) {
-      tell(context, context.l.badCoords);
-      return;
-    }
-    setState(() => searching = true);
-    try {
-      final results = await geocode(text);
-      if (!mounted) return;
-      if (results.isEmpty) {
-        tell(context, context.l.badPlace);
-        return;
-      }
-      final row = await showModalBottomSheet<Json>(
-        context: context,
-        builder: (c) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final r in results)
-                ListTile(
-                  leading: const Icon(Icons.place_outlined),
-                  title: Text(r['place_name']),
-                  onTap: () => Navigator.pop(c, r),
-                ),
-            ],
-          ),
-        ),
-      );
-      if (row != null && mounted) {
-        final a = row['center'];
-        await choose(
-          LatLng(a[1].toDouble(), a[0].toDouble()),
-          name: row['place_name'],
-        );
-      }
-    } catch (_) {
-      if (mounted) tell(context, context.l.mapDown);
-    } finally {
-      if (mounted) setState(() => searching = false);
+      if (mounted && id == sequence) tell(context, ApiError(context.l.mapDown));
     }
   }
 
   Future<void> locate() async {
+    if (locating) return;
+    final id = sequence;
+    setState(() => locating = true);
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
         throw const FormatException();
@@ -413,11 +346,12 @@ class _FarmMapState extends State<FarmMap> {
           timeLimit: Duration(seconds: 14),
         ),
       );
-      if (!mounted) return;
+      if (!mounted || id != sequence) return;
       device = LatLng(result.latitude, result.longitude);
       await choose(device!, name: context.l.deviceLocation);
       if (!mounted) return;
       await gps?.cancel();
+      if (!mounted) return;
       gps =
           Geolocator.getPositionStream(
             locationSettings: const LocationSettings(distanceFilter: 15),
@@ -428,12 +362,14 @@ class _FarmMapState extends State<FarmMap> {
               project();
             },
             onError: (_) {
-              if (mounted) tell(context, context.l.denied);
+              if (mounted) tell(context, ApiError(context.l.denied));
             },
           );
       refreshLayers();
     } catch (_) {
-      if (mounted) tell(context, context.l.denied);
+      if (mounted) tell(context, ApiError(context.l.denied));
+    } finally {
+      if (mounted) setState(() => locating = false);
     }
   }
 
@@ -493,23 +429,6 @@ class _FarmMapState extends State<FarmMap> {
     );
   }
 
-  void suggest(String text) {
-    debounce?.cancel();
-    final id = ++request;
-    setState(() => suggestions = []);
-    if (text.trim().length < 3 ||
-        coordinates(text) != null ||
-        settings?['geocoding'] != true) {
-      return;
-    }
-    debounce = Timer(const Duration(milliseconds: 380), () async {
-      try {
-        final rows = await geocode(text.trim());
-        if (mounted && id == request) setState(() => suggestions = rows);
-      } catch (_) {}
-    });
-  }
-
   void refreshLayers() {
     for (final k in layers.toList()) {
       if (services.containsKey(k) || k == 'sellers') fetch(k);
@@ -549,11 +468,13 @@ class _FarmMapState extends State<FarmMap> {
           });
         }
       } else {
-        final rows = await geocode(services[key]!, nearby: origin);
+        final rows = await geocoder!.find(
+          services[key]!,
+          context.hindi,
+          nearby: origin,
+        );
         for (final row in rows) {
-          final a = row['center'];
-          if (a is! List || a.length < 2 || row['place_name'] == null) continue;
-          final p = LatLng(a[1].toDouble(), a[0].toDouble());
+          final p = row.point;
           final km =
               Geolocator.distanceBetween(
                 origin.latitude,
@@ -564,18 +485,18 @@ class _FarmMapState extends State<FarmMap> {
               1000;
           if (km > 100) continue;
           entries.add({
-            'key': 'poi:$key:${row['id'] ?? pointText(p)}',
+            'key': 'poi:$key:${row.id ?? pointText(p)}',
             'point': pointText(p),
-            'name': row['text'] ?? row['place_name'],
-            'address': row['place_name'],
+            'name': row.address.split(',').first,
+            'address': row.address,
             'distance': km,
-            'contact': row['properties']?['phone'],
+            'contact': row.phone,
           });
         }
       }
       if (mounted) setState(() => businesses[key] = entries);
     } catch (_) {
-      if (mounted) tell(context, context.l.mapDown);
+      if (mounted) tell(context, ApiError(context.l.mapDown));
     } finally {
       if (mounted) {
         setState(() => pending.remove(key));
@@ -619,6 +540,7 @@ class _FarmMapState extends State<FarmMap> {
                     timer?.cancel();
                     setState(() {
                       style = value;
+                      mapView = null;
                       loading = true;
                       positions = {};
                       controller = null;
@@ -783,7 +705,7 @@ class _FarmMapState extends State<FarmMap> {
                   choose(p, name: isPin ? place : row?['name']);
                 },
                 child: Appear(
-                  key: ValueKey(key),
+                  key: ValueKey(isPin ? 'pin:$sequence' : key),
                   group.length > 1
                       ? CircleAvatar(
                           backgroundColor: forest,
@@ -830,33 +752,44 @@ class _FarmMapState extends State<FarmMap> {
     final saved = s.places.any((v) => v['point'] == coords);
     final cards = discover.toList()
       ..sort((a, b) => a['distance'].compareTo(b['distance']));
-    final keyboard = MediaQuery.viewInsetsOf(c).bottom > 0;
+    final keyboardHeight = MediaQuery.viewInsetsOf(c).bottom;
+    final keyboard = keyboardHeight > 0;
     return Scaffold(
+      // Keep the platform view and projected pins in one coordinate system
+      // while the IME opens and closes. Only the results panel needs to shrink.
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
+        maintainBottomViewPadding: true,
         child: Stack(
           fit: StackFit.expand,
           children: [
             if (settings != null)
-              MapLibreMap(
+              mapView ??= MapLibreMap(
                 key: ValueKey(style),
                 styleString: Uri.https(
                   'api.maptiler.com',
                   '/maps/$style/style.json',
                   {'key': settings!['key']},
                 ).toString(),
-                initialCameraPosition: CameraPosition(
-                  target: center ?? const LatLng(22.5, 79),
-                  zoom: center == null ? 3.5 : 12,
-                ),
+                initialCameraPosition: center == null
+                    ? null
+                    : CameraPosition(target: center, zoom: 12),
                 attributionButtonMargins: const Point(8, 140),
                 logoViewMargins: const Point(8, 140),
                 trackCameraPosition: true,
-                onMapCreated: (ctrl) => controller = ctrl,
+                onMapCreated: (ctrl) {
+                  if (mounted && !failed) controller = ctrl;
+                },
                 onStyleLoadedCallback: () {
-                  if (!mounted) return;
+                  if (!mounted || failed) return;
                   timer?.cancel();
                   setState(() => loading = false);
-                  project();
+                  final target = pendingFocus;
+                  if (target != null) {
+                    unawaited(focusPoint(target));
+                  } else {
+                    project();
+                  }
                   if (widget.nearby) {
                     layers.add('sellers');
                     if (settings?['geocoding'] == true) layers.add('shops');
@@ -897,8 +830,10 @@ class _FarmMapState extends State<FarmMap> {
                   children: [
                     IconButton.filled(
                       tooltip: c.l.deviceLocation,
-                      onPressed: locate,
-                      icon: const Icon(Icons.my_location),
+                      onPressed: locating ? null : locate,
+                      icon: locating
+                          ? const SyncLeaf()
+                          : const Icon(Icons.my_location),
                     ),
                     if (controller != null) ...[
                       IconButton.filledTonal(
@@ -927,7 +862,9 @@ class _FarmMapState extends State<FarmMap> {
             if (!keyboard)
               DraggableScrollableSheet(
                 controller: sheet,
-                initialChildSize: widget.saved
+                initialChildSize: pin != null
+                    ? .36
+                    : widget.saved
                     ? .54
                     : widget.nearby
                     ? .41
@@ -959,6 +896,10 @@ class _FarmMapState extends State<FarmMap> {
                       if (coords != null) ...[
                         Row(
                           children: [
+                            if (widget.picker) ...[
+                              const Mark(Icons.location_on_outlined, size: 36),
+                              wide,
+                            ],
                             Expanded(
                               child: Text(
                                 place ?? coords,
@@ -991,6 +932,7 @@ class _FarmMapState extends State<FarmMap> {
                               onPressed: () {
                                 setState(() {
                                   sequence++;
+                                  pendingFocus = null;
                                   pin = null;
                                   place = null;
                                 });
@@ -1006,6 +948,9 @@ class _FarmMapState extends State<FarmMap> {
                           label: Text(widget.picker ? c.l.usePin : c.l.addFarm),
                           onPressed: () async {
                             if (widget.picker) {
+                              widget.onAddress?.call(
+                                place == c.l.deviceLocation ? null : place,
+                              );
                               Navigator.pop(c, coords);
                               return;
                             }
@@ -1102,81 +1047,24 @@ class _FarmMapState extends State<FarmMap> {
                   ),
                 ),
               ),
-            Positioned(
-              top: 12,
-              left: 12,
-              right: 12,
-              child: Material(
-                color: Theme.of(c).colorScheme.surface,
-                elevation: 3,
-                borderRadius: curve,
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        const BackButton(),
-                        Expanded(
-                          child: TextField(
-                            controller: query,
-                            focusNode: searchFocus,
-                            textInputAction: TextInputAction.search,
-                            onChanged: suggest,
-                            decoration: InputDecoration(
-                              hintText: c.l.findPlace,
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              suffixIcon: searching
-                                  ? const SyncLeaf()
-                                  : IconButton(
-                                      tooltip: c.l.findPlace,
-                                      onPressed: search,
-                                      icon: const Icon(Icons.search),
-                                    ),
-                            ),
-                            onSubmitted: (_) => search(),
-                          ),
-                        ),
-                      ],
+            Positioned.fill(
+              key: const ValueKey('location-search'),
+              bottom: keyboardHeight,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: 620,
+                      maxHeight: 422,
                     ),
-                    if (searchFocus.hasFocus &&
-                        (suggestions.isNotEmpty || query.text.isEmpty))
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: MediaQuery.sizeOf(c).height * .25,
-                        ),
-                        child: ListView(
-                          shrinkWrap: true,
-                          children: [
-                            if (query.text.isEmpty)
-                              for (final value in s.recent['map'] ?? <String>[])
-                                ListTile(
-                                  leading: const Icon(Icons.history),
-                                  title: Text(value),
-                                  onTap: () {
-                                    query.text = value;
-                                    search();
-                                  },
-                                ),
-                            for (final row in suggestions)
-                              ListTile(
-                                leading: const Icon(Icons.place_outlined),
-                                title: Text(row['place_name']),
-                                onTap: () {
-                                  final a = row['center'];
-                                  query.text = row['place_name'];
-                                  s.rememberSearch('map', query.text);
-                                  choose(
-                                    LatLng(a[1].toDouble(), a[0].toDouble()),
-                                    name: query.text,
-                                  );
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
+                    child: LocationSearch(
+                      key: searchKey,
+                      geocoder: geocoder,
+                      onSelect: (p, label) => choose(p, name: label),
+                    ),
+                  ),
                 ),
               ),
             ),

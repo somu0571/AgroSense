@@ -237,6 +237,12 @@ class _AuthPageState extends State<AuthPage> {
                 ),
               ),
               small,
+              if (state.api.endpoint.isEmpty && serverSelectable)
+                FilledButton.icon(
+                  onPressed: serverSettings,
+                  icon: const Icon(Icons.dns_outlined),
+                  label: Text(c.l.selectServer),
+                ),
               Text(
                 auth
                     ? (login ? c.l.loginHint : c.l.signupHint)
@@ -449,7 +455,7 @@ class _AuthPageState extends State<AuthPage> {
                     : () => change(login ? AuthMode.signup : AuthMode.login),
                 child: Text(login ? c.l.newUser : c.l.backLogin),
               ),
-              if (serverSelectable)
+              if (serverSelectable && state.api.endpoint.isNotEmpty)
                 TextButton.icon(
                   onPressed: working ? null : serverSettings,
                   icon: const Icon(Icons.dns_outlined, size: 16),
@@ -479,7 +485,11 @@ class _ServerSettings extends StatefulWidget {
 }
 
 class _ServerSettingsState extends State<_ServerSettings> {
-  late final input = TextEditingController(text: widget.state.api.endpoint);
+  late final input = TextEditingController(
+    text: widget.state.api.endpoint.isEmpty
+        ? usbApiUrl
+        : widget.state.api.endpoint,
+  );
   String? error;
   bool busy = false;
   @override
@@ -512,8 +522,10 @@ class _ServerSettingsState extends State<_ServerSettings> {
             ),
           ),
           TextButton(
-            onPressed: busy ? null : () => input.text = apiUrl,
-            child: Text(c.l.otherServer),
+            onPressed: busy
+                ? null
+                : () => input.text = apiUrl.isEmpty ? usbApiUrl : apiUrl,
+            child: Text(apiUrl.isEmpty ? 'USB (ADB)' : c.l.otherServer),
           ),
           ActionButton(c.l.checkServer, Icons.link_rounded, () async {
             setState(() {

@@ -198,6 +198,7 @@ async function upload(file, folder = "disease-diagnosis") {
           }),
           type: "authenticated",
           resource_type: "image",
+          timeout: 30000,
           allowed_formats: ["jpg", "png", "webp"],
         },
         (err, result) =>

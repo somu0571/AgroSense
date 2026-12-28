@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import mongoose from "mongoose";
 import multer from "multer";
 import { z } from "zod";
@@ -6,6 +7,9 @@ import { fail, id, limit, str } from "./common.js";
 import { matches } from "./records.js";
 
 const categories = z.enum([
+  "Vegetables",
+  "Fruits",
+  "Grains and cereals",
   "Seeds",
   "Fertilizers",
   "Pesticides",
@@ -14,14 +18,19 @@ const categories = z.enum([
   "Organic products",
   "Tools and machinery",
   "Plant protection",
+  "Other agricultural products",
 ]);
-const money = z.number().positive().max(1e9);
+const money = z.number().positive().max(1e9).multipleOf(0.01);
 const listing = z
   .object({
     name: str(120),
     category: categories,
     description: str(1800),
     price: money,
+    quantity: z.number().positive().max(1e9),
+    unit: z
+      .enum(["kg", "g", "tonne", "litre", "piece", "pack", "bag"])
+      .default("piece"),
     original: money.nullable().default(null),
     brand: z.string().trim().max(80).default(""),
     condition: z.enum(["New", "Used"]),
@@ -41,15 +50,19 @@ const listing = z
       .optional(),
   })
   .strict()
-  .refine((v) => !v.original || v.original > v.price);
+  .refine((v) => !v.original || v.original > v.price, { path: ["original"] });
 const ref = mongoose.Schema.Types.ObjectId;
 const productSchema = new mongoose.Schema(
   {
-    owner: ref,
+    owner: { type: ref, required: true },
+    clientId: String,
+    requestHash: String,
     name: String,
     category: String,
     description: String,
     price: Number,
+    quantity: { type: Number, required: true, default: 1 },
+    unit: { type: String, default: "piece" },
     original: Number,
     brand: String,
     condition: String,
@@ -62,6 +75,7 @@ const productSchema = new mongoose.Schema(
     delivery: String,
     point: { type: [Number], default: undefined },
     photos: [String],
+    photoUrls: [String],
     discount: Number,
     rating: Number,
     reviews: { type: Number, default: 0 },
@@ -81,6 +95,10 @@ for (const field of [
 ])
   productSchema.index({ [field]: -1, _id: -1 });
 productSchema.index({ point: "2dsphere" });
+productSchema.index(
+  { owner: 1, clientId: 1 },
+  { unique: true, partialFilterExpression: { clientId: { $type: "string" } } },
+);
 const Product = mongoose.model("Product", productSchema);
 const Review = mongoose.model(
   "Review",
@@ -96,16 +114,23 @@ const Review = mongoose.model(
     .index({ product: 1, owner: 1 }, { unique: true })
     .index({ owner: 1 }),
 );
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    files: 1,
-    fields: 1,
-    fieldSize: 24000,
-    fileSize: Number(process.env.MAX_UPLOAD_SIZE_MB || 6) * 1024 * 1024,
-  },
-}).single("image");
-const publicItem = ({ photos, owner, __v, ...v }, user) => ({
+const uploadLimit = Number(process.env.MAX_UPLOAD_SIZE_MB || 6);
+const multipart = (files) =>
+  multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      files,
+      fields: 1,
+      fieldSize: 24000,
+      fileSize: uploadLimit * 1024 * 1024,
+    },
+  });
+const upload = multipart(1).single("image");
+const productImages = multipart(5).array("image", 5);
+const publicItem = (
+  { photos, photoUrls, clientId, requestHash, owner, __v, ...v },
+  user,
+) => ({
   ...v,
   sellerId: owner,
   mine: String(owner) === user.id,
@@ -184,7 +209,22 @@ export async function eraseShop(user, integrations) {
   for (const product of ids) await scores(product);
 }
 function validateInput(body) {
-  const fields = listing.parse(body);
+  const parsed = listing.safeParse(body);
+  if (!parsed.success) {
+    const field = parsed.error.issues[0].path[0];
+    if (field === "original")
+      fail(400, "Original price must exceed the sale price.");
+    if (field === "price")
+      fail(400, "Enter a positive price with up to two decimal places.");
+    if (field === "quantity") fail(400, "Enter a positive quantity.");
+    fail(
+      400,
+      field
+        ? "Check the listing field " + field + "."
+        : "Invalid listing fields.",
+    );
+  }
+  const fields = parsed.data;
   return {
     ...fields,
     discount: fields.original
@@ -195,9 +235,21 @@ function validateInput(body) {
 export function commerce(app, integrations) {
   async function store(file, folder) {
     if (!matches(file)) fail(422, "Choose a JPEG, PNG or WebP image.");
-    const asset = await integrations.upload(file, folder);
+    let asset;
+    try {
+      asset = await integrations.upload(file, folder);
+    } catch {
+      fail(503, "Image upload failed. Please try again.");
+    }
     if (!asset?.photo) fail(503, "Image storage unavailable.");
-    return asset.photo;
+    return asset;
+  }
+  async function discard(assets) {
+    const results = await Promise.allSettled(
+      assets.map(async ({ photo }) => integrations.remove(photo)),
+    );
+    if (results.some((r) => r.status === "rejected"))
+      console.warn("Could not remove an unpublished product photo.");
   }
   async function image(res, photo, small) {
     if (!photo) fail(404, "Image unavailable.");
@@ -207,7 +259,7 @@ export function commerce(app, integrations) {
       .send(await integrations.image(photo, small));
   }
   app.post("/me/image", limit(10), upload, async (req, res) => {
-    const photo = await store(req.file, "profiles");
+    const { photo } = await store(req.file, "profiles");
     let prior;
     try {
       prior = await User.findByIdAndUpdate(
@@ -247,7 +299,10 @@ export function commerce(app, integrations) {
     if (section === "recommended") {
       const prefs = req.user.preferredCrops.length
         ? req.user.preferredCrops
-        : (await Farm.distinct("crops.name", { owner: req.user.id })).slice(0, 100);
+        : (await Farm.distinct("crops.name", { owner: req.user.id })).slice(
+            0,
+            100,
+          );
       if (prefs.length) filter.crops = { $in: prefs.map(literal) };
       else if (req.user.region && !filter.location)
         filter.location = literal(req.user.region);
@@ -296,27 +351,89 @@ export function commerce(app, integrations) {
       more: rows.length > v.size,
     });
   });
-  app.post("/products", limit(12), upload, async (req, res) => {
-    let input;
-    try {
-      input = JSON.parse(req.body.listing);
-    } catch {
-      fail(400, "Invalid listing.");
-    }
-    const data = validateInput(input);
-    const photo = await store(req.file, "products");
-    try {
-      const row = await Product.create({
-        ...data,
-        owner: req.user.id,
-        photos: [photo],
+  app.post(
+    "/products",
+    limit(12),
+    (req, res, next) => {
+      if (!req.is("multipart/form-data"))
+        fail(400, "Send a multipart listing with photos.");
+      productImages(req, res, (error) => {
+        if (!error) return next();
+        const large = error.code === "LIMIT_FILE_SIZE";
+        res.status(large ? 413 : 400).json({
+          error: large
+            ? `Each product photo must be at most ${uploadLimit} MB.`
+            : "Send one listing and up to five photos in the image field.",
+        });
       });
+    },
+    async (req, res) => {
+      let input;
+      try {
+        input = JSON.parse(req.body.listing);
+      } catch {
+        fail(400, "Invalid listing.");
+      }
+      if (!input || typeof input !== "object" || Array.isArray(input))
+        fail(400, "Invalid listing.");
+      const clientId = z
+        .string()
+        .regex(/^[a-zA-Z0-9_-]{12,80}$/)
+        .optional()
+        .parse(input.clientId);
+      delete input.clientId;
+      const data = validateInput(input);
+      if (!req.files.length) fail(422, "Add a product photograph.");
+      if (!req.files.every(matches))
+        fail(422, "Choose a JPEG, PNG or WebP image.");
+      const owner = req.user.id;
+      // The same submission can be retried after a lost response. Scope it to
+      // the authenticated seller and reject reuse with different content.
+      const requestHash =
+        clientId &&
+        createHash("sha256")
+          .update(
+            JSON.stringify([
+              data,
+              req.files.map(({ buffer }) =>
+                createHash("sha256").update(buffer).digest("hex"),
+              ),
+            ]),
+          )
+          .digest("hex");
+      const replay = async () => {
+        const prior = await Product.findOne({ owner, clientId }).lean();
+        if (!prior) return false;
+        if (prior.requestHash !== requestHash)
+          fail(
+            409,
+            "This submission was already published with different details.",
+          );
+        res.json(publicItem(prior, req.user));
+        return true;
+      };
+      if (clientId && (await replay())) return;
+      const assets = [];
+      let row;
+      try {
+        for (const file of req.files)
+          assets.push(await store(file, "products"));
+        row = await Product.create({
+          ...data,
+          owner,
+          clientId,
+          requestHash,
+          photos: assets.map((asset) => asset.photo),
+          photoUrls: assets.map((asset) => asset.photoUrl),
+        });
+      } catch (e) {
+        await discard(assets);
+        if (clientId && e.code === 11000 && (await replay())) return;
+        throw e;
+      }
       res.status(201).json(publicItem(row.toObject(), req.user));
-    } catch (e) {
-      await integrations.remove(photo);
-      throw e;
-    }
-  });
+    },
+  );
   const product = async (req, own = false) => {
     const row = await Product.findOne({
       _id: id.parse(req.params.id),
@@ -327,7 +444,11 @@ export function commerce(app, integrations) {
   };
   app.put("/products/:id", async (req, res) => {
     const row = await product(req, true);
-    const input = validateInput(req.body);
+    const input = validateInput({
+      quantity: row.quantity,
+      unit: row.unit,
+      ...req.body,
+    });
     row.set({ ...input, point: input.point ?? undefined });
     await row.save();
     res.json(publicItem(row.toObject(), req.user));
@@ -338,14 +459,17 @@ export function commerce(app, integrations) {
   });
   app.post("/products/:id/images", limit(20), upload, async (req, res) => {
     const row = await product(req, true);
-    const photo = await store(req.file, "products");
-    const result = await Product.updateOne(
-      { _id: row.id, "photos.4": { $exists: false } },
-      { $push: { photos: photo } },
-    );
-    if (!result.modifiedCount) {
-      await integrations.remove(photo);
-      fail(409, "Up to five photos per listing.");
+    if (row.photos.length >= 5) fail(409, "Up to five photos per listing.");
+    const asset = await store(req.file, "products");
+    try {
+      const result = await Product.updateOne(
+        { _id: row.id, owner: req.user.id, "photos.4": { $exists: false } },
+        { $push: { photos: asset.photo, photoUrls: asset.photoUrl } },
+      );
+      if (!result.modifiedCount) fail(409, "Up to five photos per listing.");
+    } catch (error) {
+      await discard([asset]);
+      throw error;
     }
     res.sendStatus(204);
   });

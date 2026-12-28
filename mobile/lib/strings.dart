@@ -50,6 +50,11 @@ extension LocalText on BuildContext {
     'Choose a future time.' => l.futureTime,
     'Cannot open reference.' => l.referenceError,
     'Choose an image under 6 MB.' => l.largeFile,
+    'Select a server before signing in.' => l.selectServer,
+    'Image upload failed. Please try again.' => tr(
+      'Could not upload your photos. Please try again.',
+      'फ़ोटो अपलोड नहीं हुईं। फिर कोशिश करें।',
+    ),
     'Request failed' => l.requestError,
     'Unexpected server response.' => l.serverError,
     'Connection timed out. Try again.' => l.timeout,

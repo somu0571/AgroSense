@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -15,6 +14,9 @@ import 'ui.dart';
 part 'product.dart';
 
 const categories = {
+  'Vegetables': Icons.grass_outlined,
+  'Fruits': Icons.apple_outlined,
+  'Grains and cereals': Icons.grain,
   'Seeds': Icons.grass_rounded,
   'Fertilizers': Icons.compost_rounded,
   'Pesticides': Icons.bug_report_outlined,
@@ -23,9 +25,14 @@ const categories = {
   'Organic products': Icons.eco_outlined,
   'Tools and machinery': Icons.handyman_outlined,
   'Plant protection': Icons.shield_outlined,
+  'Other agricultural products': Icons.more_horiz,
 };
 String categoryName(BuildContext c, String key) => c.hindi
     ? const {
+            'Vegetables': 'सब्ज़ियाँ',
+            'Fruits': 'फल',
+            'Grains and cereals': 'अनाज',
+            'Other agricultural products': 'अन्य कृषि उत्पाद',
             'Seeds': 'बीज',
             'Fertilizers': 'खाद',
             'Pesticides': 'कीटनाशक',
@@ -50,7 +57,27 @@ String sectionName(BuildContext c, String key) => switch (key) {
   _ => c.tr('Marketplace', 'बाज़ार'),
 };
 String rupees(num price) => '₹${price.toStringAsFixed(price % 1 == 0 ? 0 : 2)}';
-String productPoint(Json v) => '${v['point'][1]}, ${v['point'][0]}';
+const units = {
+  'kg': 'किग्रा',
+  'g': 'ग्राम',
+  'tonne': 'टन',
+  'litre': 'लीटर',
+  'piece': 'नग',
+  'pack': 'पैक',
+  'bag': 'बोरी',
+};
+String stock(BuildContext c, Json item) {
+  if (item['available'] != true) return c.tr('Out of stock', 'अनुपलब्ध');
+  final unit = item['unit'] ?? 'piece';
+  final quantity = item['quantity'];
+  return [
+    if (quantity != null) '$quantity ${c.hindi ? units[unit] ?? unit : unit}',
+    c.tr('In stock', 'उपलब्ध'),
+  ].join(' · ');
+}
+
+String productPoint(Json v) =>
+    '${v['point'][1].toStringAsFixed(6)}, ${v['point'][0].toStringAsFixed(6)}';
 String stars(Json row) =>
     '★ ${(row['rating'] as num).toStringAsFixed(1)} (${row['reviews']})';
 String shopPath(Json params) =>
@@ -257,8 +284,16 @@ class _ShopState extends State<Shop> {
   }
 
   Future<void> visit(Widget child) async {
-    await open(context, child);
-    if (mounted) load();
+    focus.unfocus();
+    final result = await open(context, child);
+    if (!mounted) return;
+    if (child is ListingEditor && result == true) {
+      query.clear();
+      filters.clear();
+      category = null;
+      section = special ? 'mine' : 'new';
+    }
+    await load();
   }
 
   @override
@@ -416,23 +451,45 @@ class _ShopState extends State<Shop> {
                             ),
                             onTap: () => search(v),
                           ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: filter,
-                          icon: const Icon(
-                            Icons.location_on_outlined,
-                            size: 18,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: filter,
+                                icon: const Icon(
+                                  Icons.location_on_outlined,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  filters['location'] ??
+                                      (section == 'near' &&
+                                              s.user?['region'] != null
+                                          ? s.user!['region']
+                                          : c.tr('All locations', 'सभी स्थान')),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
                           ),
-                          label: Text(
-                            filters['location'] ??
-                                (section == 'near' && s.user?['region'] != null
-                                    ? s.user!['region']
-                                    : c.tr('All locations', 'सभी स्थान')),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+                          if (!special)
+                            Flexible(
+                              child: FilledButton.tonalIcon(
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                onPressed: () => visit(const ListingEditor()),
+                                icon: const Icon(Icons.add, size: 18),
+                                label: Text(
+                                  c.tr('Sell product', 'उत्पाद बेचें'),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       if (!special) ...[
                         SizedBox(
@@ -729,11 +786,7 @@ class _ProductCard extends StatelessWidget {
                   line(v['seller']),
                   line(v['location']),
                   if (v['rating'] != null) line(stars(v)),
-                  line(
-                    v['available']
-                        ? c.tr('In stock', 'उपलब्ध')
-                        : c.tr('Out of stock', 'अनुपलब्ध'),
-                  ),
+                  line(stock(c, v)),
                   const Spacer(),
                   Row(
                     children: [

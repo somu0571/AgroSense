@@ -286,7 +286,11 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('Ask about this result'));
+      await t.scrollUntilVisible(
+        find.text('Ask about this result'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await t.tap(find.text('Ask about this result'));
       await t.pumpAndSettle();
       expect(
