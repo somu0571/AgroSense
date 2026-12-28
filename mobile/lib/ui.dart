@@ -16,7 +16,7 @@ Duration motion(BuildContext c, [int ms = 320]) =>
 const gap = SizedBox(height: 16),
     small = SizedBox(height: 8),
     wide = SizedBox(width: 12);
-const curve = BorderRadius.all(Radius.circular(24));
+const curve = BorderRadius.all(Radius.circular(20));
 Color muted(BuildContext c) => Theme.of(c).colorScheme.onSurfaceVariant;
 Color primary(BuildContext c) => Theme.of(c).colorScheme.primary;
 ThemeData palette(Brightness brightness) {
@@ -34,7 +34,7 @@ ThemeData palette(Brightness brightness) {
             : const Color(0xff596c62),
         primaryContainer: night
             ? const Color(0xff214832)
-            : const Color(0xffe5f5e9),
+            : const Color(0xffdef3e5),
       );
   final base = ThemeData(
     useMaterial3: true,
@@ -48,13 +48,17 @@ ThemeData palette(Brightness brightness) {
     borderRadius: BorderRadius.circular(16),
     borderSide: BorderSide(color: colors.outlineVariant.withValues(alpha: .55)),
   );
-  final bg = night ? const Color(0xff0c1912) : const Color(0xfff7f8f1);
+  final bg = night ? const Color(0xff0c1912) : const Color(0xfff4f8f4);
   return base.copyWith(
     scaffoldBackgroundColor: bg,
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
         TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
       },
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: colors.primary,
+      linearTrackColor: colors.primaryContainer,
     ),
     chipTheme: ChipThemeData(
       shape: const StadiumBorder(),
@@ -266,6 +270,9 @@ class Sheet extends StatelessWidget {
   Widget build(BuildContext c) => DecoratedBox(
     decoration: BoxDecoration(
       borderRadius: curve,
+      border: Border.all(
+        color: Theme.of(c).colorScheme.outlineVariant.withValues(alpha: .32),
+      ),
       boxShadow: [
         BoxShadow(
           color: Colors.black.withValues(alpha: .045),

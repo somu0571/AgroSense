@@ -59,7 +59,7 @@ const scanInput = observation.extend({
   parent: id.optional(),
   crop: str().optional(),
 });
-function matches(file) {
+export function matches(file) {
   if (!file) return false;
   const bytes = file.buffer;
   switch (file.mimetype) {
@@ -192,6 +192,11 @@ export function records(app, integrations, farmFor) {
         parent: null,
       });
       if (!original) fail(404, "Scan not found.");
+      if (
+        !original.label ||
+        (original.status && original.status !== "supported")
+      )
+        fail(409, "A confirmed match is needed for comparisons.");
       data.farm = original.farm?.toString();
       data.cropId = original.cropId?.toString();
       if (original.declared) data.crop = original.declared;
@@ -217,6 +222,10 @@ export function records(app, integrations, farmFor) {
         crop: undefined,
         declared,
         ...result,
+        candidates:
+          result.status === "uncertain_disease"
+            ? candidates?.filter((c) => c.crop === result.crop)
+            : undefined,
         ...asset,
         owner,
       });
@@ -231,10 +240,7 @@ export function records(app, integrations, farmFor) {
       "Open the result and check the symptoms before acting.",
       scan.id,
     );
-    res.status(201).json({
-      ...scan.toObject(),
-      ...(process.env.NODE_ENV === "development" ? { candidates } : {}),
-    });
+    res.status(201).json(scan);
   });
   const ownedScan = async (req) => {
     const row = await Scan.findOne({
@@ -246,7 +252,9 @@ export function records(app, integrations, farmFor) {
   };
   app.patch("/scans/:scan", async (req, res) => {
     const row = await ownedScan(req);
-    row.set(observation.parse(req.body));
+    row.set(
+      observation.extend({ saved: z.boolean().optional() }).parse(req.body),
+    );
     res.json(await row.save());
   });
   app.get("/scans/:scan/image", limit(90), async (req, res) => {

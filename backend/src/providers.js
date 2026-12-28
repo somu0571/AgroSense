@@ -34,7 +34,7 @@ export async function providerJson(provider, url, options = {}) {
       if (weather && [400, 404].includes(status))
         fail(404, "Location not found. Check the city or coordinates.");
       if (!weather && status === 404)
-        fail(503, "Gemini model unavailable. Check GEMINI_MODEL.");
+        fail(503, "Assistant model unavailable. Try again later.");
       if ([500, 502, 503, 504].includes(status) && !attempt) continue;
       if (status !== 200)
         fail(503, provider + " is unavailable. Try again later.");

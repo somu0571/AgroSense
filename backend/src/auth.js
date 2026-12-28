@@ -69,9 +69,12 @@ export function authRouter(services) {
     });
   });
   router.post("/signup", async (req, res) => {
-    const input = credentials.parse(req.body);
+    const input = credentials
+      .extend({ name: str().optional() })
+      .parse(req.body);
     const user = await User.create({
       email: input.email,
+      name: input.name,
       password: await bcrypt.hash(input.password, 12),
     });
     await issue(res, user, true);

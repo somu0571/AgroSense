@@ -201,7 +201,11 @@ void main() {
       addTearDown(state.dispose);
       await start(t, state, width: 360);
       Future<void> tap(String label) async {
-        await t.tap(find.text(label).first);
+        if (['History', 'Insights'].contains(label)) {
+          await t.tap(find.text('More'));
+          await t.pumpAndSettle();
+        }
+        await t.tap(find.text(label).last);
         await t.pumpAndSettle();
       }
 

@@ -117,6 +117,9 @@ int? destination(Uri? link) {
     'history' => 2,
     'insights' => 3,
     'profile' => 4,
+    'assistant' || 'chat' => 5,
+    'marketplace' => 6,
+    'maps' => 7,
     _ => null,
   };
 }

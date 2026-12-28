@@ -565,5 +565,29 @@
       "val": 3095,
       "test": 3095
     }
+  },
+  "screening_revision_2": {
+    "reference": "PlantDoc train",
+    "reference_images": 120,
+    "validation_percentile": 99,
+    "plantvillage_known_crop": {
+      "validation": { "count": 3095, "accepted": 2822, "correct_accepted": 2810 },
+      "test": { "count": 3095, "accepted": 2825, "correct_accepted": 2815 }
+    },
+    "plantdoc_test_exploratory": {
+      "count": 77,
+      "baseline": { "accepted": 29, "correct_accepted": 9 },
+      "framing_only": { "accepted": 24, "correct_accepted": 8 },
+      "accepted": 2,
+      "correct_accepted": 0,
+      "uncertain": 25,
+      "atypical": 29,
+      "crop_mismatch": 21
+    },
+    "brightness_checks": [
+      { "factor": 0.5, "count": 124, "accepted": 98, "correct_accepted": 97 },
+      { "factor": 1.0, "count": 124, "accepted": 116, "correct_accepted": 116 },
+      { "factor": 1.5, "count": 124, "accepted": 110, "correct_accepted": 110 }
+    ]
   }
 }

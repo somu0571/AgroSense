@@ -8,7 +8,7 @@ import torch
 
 from ml.api import app
 from ml.model import load
-from ml.screening import policy_for, screen, class_info, quality
+from ml.screening import policy_for, screen, class_info, quality, framing, rgb
 from ml.training.prepare import LABELS
 
 path = Path("artifacts/model.pt")
@@ -34,6 +34,36 @@ def test_quality_and_no_foliage():
     for i in range(0, 192, 6):
         stripes.paste("red", (i, 0, i + 2, 192))
     assert quality(stripes) == "no_foliage"
+
+
+def test_framing_and_exif():
+    image = Image.new("RGB", (560, 200), "#ececea")
+    image.paste("green", (375, 24, 555, 176))
+    square, hints = framing(image)
+    assert square.size == (200, 200)
+    assert square.getpixel((100, 100)) == (0, 128, 0)
+    assert "borders" in hints
+    image.getexif()[274] = 6
+    assert rgb(image).size == (200, 560)
+
+
+def test_uncertain_matches_are_crop_specific_and_logged(classifier, caplog):
+    if not Path("artifacts/manifest.json").exists():
+        pytest.skip("local manifest needed")
+    model, (digest, config) = classifier
+    sample = Path("PlantVillage") / json.loads(Path("artifacts/manifest.json").read_text())["test"][0][0]
+    # Exercise the uncertainty branch with a deliberately strict test policy.
+    strict = {**config, "floors": [{**v, "probability": 1.1} for v in config["floors"]]}
+    with Image.open(sample) as img:
+        result = screen(model, (digest, strict), img, "Bell pepper")
+        assert result["status"] == "uncertain_disease"
+        assert result["label"] is result["confidence"] is None
+        assert 0 < len(result["candidates"]) <= 3
+        assert all(r["crop"] == "Bell pepper" for r in result["candidates"])
+        assert "topFive" not in caplog.text
+        with caplog.at_level("INFO", logger="uvicorn.error"):
+            screen(model, (digest, config), img, "Bell pepper", diagnostics=True)
+        assert "topFive" in caplog.text and "logits" in caplog.text
 
 
 def test_evaluation_mapping():

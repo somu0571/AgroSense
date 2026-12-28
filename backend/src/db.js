@@ -18,6 +18,14 @@ const user = new Schema(
     notifications: { type: Boolean, default: true },
     favorites: [String],
     devices: [String],
+    role: String,
+    region: String,
+    preferredCrops: [String],
+    interests: [String],
+    avatar: String,
+    places: [{ name: String, point: String }],
+    wishlist: [String],
+    cart: [String],
     resetDigest: String,
     resetUntil: Date,
   },
@@ -95,6 +103,22 @@ export const Scan = model(
       label: String,
       confidence: Number,
       photo: String,
+      saved: Boolean,
+      qualityHints: { type: [String], default: undefined },
+      candidates: {
+        type: [
+          new Schema(
+            {
+              label: String,
+              crop: String,
+              disease: String,
+              confidence: Number,
+            },
+            { _id: false },
+          ),
+        ],
+        default: undefined,
+      },
     },
     { timestamps: true },
   )
@@ -107,11 +131,14 @@ export const Turn = model(
   new Schema(
     {
       owner,
+      thread: String,
       question: String,
       answer: String,
     },
     { timestamps: true },
-  ).index({ owner: 1, createdAt: -1 }),
+  )
+    .index({ owner: 1, createdAt: -1 })
+    .index({ owner: 1, thread: 1, createdAt: -1 }),
 );
 export const Notice = model(
   "Notice",
@@ -128,12 +155,20 @@ export const Notice = model(
   ).index({ owner: 1, key: 1 }, { unique: true }),
 );
 export const owned = [Farm, Activity, Scan, Turn, Notice, Session];
-export const profile = ({
-  _id,
-  email,
-  name,
-  language,
-  notifications,
-  favorites,
-  onboarded,
-}) => ({ _id, email, name, language, notifications, favorites, onboarded });
+export const profile = (u) => ({
+  _id: u._id,
+  email: u.email,
+  name: u.name,
+  language: u.language,
+  notifications: u.notifications,
+  favorites: u.favorites,
+  onboarded: u.onboarded,
+  role: u.role,
+  region: u.region,
+  preferredCrops: u.preferredCrops,
+  interests: u.interests,
+  places: u.places,
+  wishlist: u.wishlist,
+  cart: u.cart,
+  avatarVersion: u.avatar ? u.updatedAt : null,
+});

@@ -68,12 +68,28 @@ const warning =
 class Scanner extends StatefulWidget {
   final Json? original;
   final VoidCallback? onHistory;
-  const Scanner({super.key, this.original, this.onHistory});
+  final bool retake;
+  const Scanner({
+    super.key,
+    this.original,
+    this.onHistory,
+    this.retake = false,
+  });
   @override
   State<Scanner> createState() => _ScannerState();
 }
 
 class _ScannerState extends State<Scanner> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.retake) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) runAction(context, () => choose(ImageSource.camera));
+      });
+    }
+  }
+
   XFile? photo;
   Uint8List? cropped;
   bool failed = false;
@@ -576,7 +592,8 @@ enum ScanFilter { all, healthy, disease, other }
 
 class History extends StatefulWidget {
   final VoidCallback? onDetect;
-  const History({super.key, this.onDetect});
+  final bool savedOnly;
+  const History({super.key, this.onDetect, this.savedOnly = false});
   @override
   State<History> createState() => _HistoryState();
 }
@@ -595,6 +612,7 @@ class _HistoryState extends State<History> {
     final state = c.watch<FarmState>();
     final search = input.text.trim().toLowerCase();
     final rows = state.scans.where((item) {
+      if (widget.savedOnly && item['saved'] != true) return false;
       final label = item['label'] as String?;
       final category = label == null
           ? ScanFilter.other
@@ -620,7 +638,11 @@ class _HistoryState extends State<History> {
     }).toList();
     return Scaffold(
       appBar: AppBar(
-        title: Text(c.l.scanHistory),
+        title: Text(
+          widget.savedOnly
+              ? c.tr('Saved scans', 'सहेजी गई जाँच')
+              : c.l.scanHistory,
+        ),
         actions: [
           IconButton(
             tooltip: c.l.refresh,
@@ -755,11 +777,50 @@ class ResultPage extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final label = item['label'] as String?;
+    final saved =
+        item['_id'] != null &&
+        c.watch<FarmState>().scans.any(
+          (row) => row['_id'] == item['_id'] && row['saved'] == true,
+        );
+    final alternatives = item['status'] == 'uncertain_disease'
+        ? FarmState.rows(item['candidates'])
+        : <Json>[];
+    void again(bool camera) => open(
+      c,
+      Scaffold(
+        appBar: AppBar(title: Text(c.l.detect)),
+        body: SafeArea(child: Frame(Scanner(retake: camera))),
+      ),
+    );
     final score = (item['confidence'] as num?)?.toDouble();
     return Scaffold(
       appBar: AppBar(
         title: Text(c.l.result),
         actions: [
+          if (item['_id'] != null)
+            IconButton(
+              tooltip: saved
+                  ? c.tr('Remove bookmark', 'बुकमार्क हटाएँ')
+                  : c.tr('Save result', 'नतीजा सहेजें'),
+              icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),
+              onPressed: () => runAction(c, () async {
+                await c.read<FarmState>().updateScan(
+                  item,
+                  fields: {'saved': !saved},
+                );
+                if (c.mounted) {
+                  tell(
+                    c,
+                    saved
+                        ? c.tr('Bookmark removed', 'बुकमार्क हटाया')
+                        : c.tr(
+                            'Saved to your profile',
+                            'प्रोफ़ाइल में सहेजा गया',
+                          ),
+                  );
+                }
+              }),
+            ),
           if (item['_id'] != null)
             IconButton(
               tooltip: c.l.remove,
@@ -785,7 +846,7 @@ class ResultPage extends StatelessWidget {
                 child: ColoredBox(
                   color: const Color(0xff10291d),
                   child: SizedBox(
-                    height: 236,
+                    height: (MediaQuery.sizeOf(c).height * .34).clamp(216, 360),
                     child: InteractiveViewer(
                       maxScale: 4,
                       child: cropped != null
@@ -819,6 +880,35 @@ class ResultPage extends StatelessWidget {
                     ),
                     small,
                     Text(guidance(c, item)),
+                    if (alternatives.isNotEmpty) ...[
+                      gap,
+                      Text(
+                        c.tr(
+                          'Possible matches · ${item['crop']}',
+                          'संभावित मिलान · ${c.crop(item['crop'])}',
+                        ),
+                        style: Theme.of(c).textTheme.titleMedium,
+                      ),
+                      Text(
+                        c.tr(
+                          'These model scores need expert review.',
+                          'विशेषज्ञ से इन अनुमानों की पुष्टि कराएँ।',
+                        ),
+                      ),
+                      for (final v in alternatives.take(3))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(diseaseName(c, v['label']))),
+                              wide,
+                              Text(
+                                '${(v['confidence'] * 100).toStringAsFixed(1)}%',
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ],
                 ),
               )
@@ -874,22 +964,77 @@ class ResultPage extends StatelessWidget {
               color: Theme.of(c).colorScheme.primaryContainer,
             ),
             gap,
-            if (item['modelVersion'] != null)
+            if (item['qualityHints'] != null) ...[
               Text(
-                item['modelVersion'],
-                style: Theme.of(c).textTheme.bodySmall,
+                c.tr('Photo check', 'फ़ोटो की जाँच'),
+                style: Theme.of(c).textTheme.titleMedium,
+              ),
+              small,
+              if (item['qualityHints'].contains('borders'))
+                Text(
+                  c.tr(
+                    'A border may be covering the photo. Upload the original instead of a screenshot.',
+                    'किनारा दिखाई दे रहा है। स्क्रीनशॉट की जगह मूल फ़ोटो लें।',
+                  ),
+                ),
+              if (item['qualityHints'].contains('background'))
+                Text(
+                  c.tr(
+                    'The background may interfere. Crop closely around one leaf in even daylight.',
+                    'एक पत्ती को दिन की रोशनी में पास से फ़्रेम करें।',
+                  ),
+                ),
+              if (item['qualityHints'].isEmpty)
+                Text(
+                  ['unusable', 'non_plant'].contains(item['status'])
+                      ? c.l.photoTips
+                      : c.tr(
+                          'Passed basic size, lighting and sharpness checks.',
+                          'आकार, रोशनी और स्पष्टता की शुरुआती जाँच सफल।',
+                        ),
+                ),
+              gap,
+            ],
+            FilledButton.icon(
+              onPressed: () => again(true),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: Text(c.l.retake),
+            ),
+            small,
+            OutlinedButton.icon(
+              onPressed: () => again(false),
+              icon: const Icon(Icons.document_scanner_outlined),
+              label: Text(c.tr('Scan another leaf', 'दूसरी पत्ती जाँचें')),
+            ),
+            gap,
+            if (item['modelVersion'] != null)
+              ExpansionTile(
+                title: Text(c.tr('Technical details', 'तकनीकी जानकारी')),
+                children: [
+                  ListTile(
+                    title: Text(item['modelVersion']),
+                    subtitle: Text(
+                      [
+                        if (item['policyVersion'] != null)
+                          'Policy ${item['policyVersion']}',
+                        if (item['reason'] != null) item['reason'],
+                      ].join(' · '),
+                    ),
+                  ),
+                ],
               ),
             if (item['_id'] != null) ...[
               if (item['photo'] == null && photo == null) Text(c.l.noImage),
               small,
-              FilledButton.tonalIcon(
-                onPressed: () async {
-                  final removed = await open<bool>(c, ProgressPage(item));
-                  if (removed == true && c.mounted) Navigator.pop(c);
-                },
-                icon: const Icon(Icons.compare_outlined),
-                label: Text(c.l.progressTitle),
-              ),
+              if (label != null && item['parent'] == null)
+                FilledButton.tonalIcon(
+                  onPressed: () async {
+                    final removed = await open<bool>(c, ProgressPage(item));
+                    if (removed == true && c.mounted) Navigator.pop(c);
+                  },
+                  icon: const Icon(Icons.compare_outlined),
+                  label: Text(c.l.progressTitle),
+                ),
               gap,
             ],
             if (label != null) ...[
@@ -897,7 +1042,7 @@ class ResultPage extends StatelessWidget {
                 onPressed: () => open(
                   c,
                   Scaffold(
-                    appBar: AppBar(title: Text(c.l.discuss)),
+                    appBar: AppBar(toolbarHeight: 40),
                     body: SafeArea(
                       child: Frame(
                         Assistant(

@@ -1,7 +1,7 @@
 name: agrosense
 description: AgroSense AI farm journal and PlantVillage leaf screening.
 publish_to: none
-version: 1.1.0+2
+version: 1.2.0+3
 environment:
   sdk: ^3.13.0
 dependencies:
@@ -22,6 +22,7 @@ dependencies:
   intl: ^0.20.2
   maplibre_gl: 0.28.2
   geolocator: ^14.2.0
+  flutter_markdown_plus: ^2.0.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

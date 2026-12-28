@@ -4,9 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'strings.dart';
 
-const forest = Color(0xff14532D),
-    fresh = Color(0xff22C55E),
-    lime = Color(0xffA3E635);
+const forest = Color(0xff10543e),
+    fresh = Color(0xff32bb75),
+    lime = Color(0xffc5ed76);
 
 class AgroMark extends StatelessWidget {
   const AgroMark({
@@ -103,48 +103,57 @@ class AgroSplash extends StatelessWidget {
   @override
   Widget build(BuildContext c) => ColoredBox(
     color: forest,
-    child: Center(
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: 1),
-        duration: MediaQuery.disableAnimationsOf(c)
-            ? Duration.zero
-            : const Duration(milliseconds: 1350),
-        onEnd: onDone,
-        builder: (c, t, _) {
-          double reveal(double start, double end) =>
-              Interval(start, end, curve: Curves.easeOut).transform(t);
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Opacity(
-                opacity: reveal(0, .33),
-                child: AgroMark(
-                  tile: false,
-                  size: 104,
-                  growth: reveal(.18, .58),
+    child: DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(0, -.18),
+          radius: .95,
+          colors: [Color(0xff1c7051), forest, Color(0xff072f23)],
+        ),
+      ),
+      child: Center(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: MediaQuery.disableAnimationsOf(c)
+              ? Duration.zero
+              : const Duration(milliseconds: 1350),
+          onEnd: onDone,
+          builder: (c, t, _) {
+            double reveal(double start, double end) =>
+                Interval(start, end, curve: Curves.easeOut).transform(t);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Opacity(
+                  opacity: reveal(0, .33),
+                  child: AgroMark(
+                    tile: false,
+                    size: 104,
+                    growth: reveal(.18, .58),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 18),
-              Opacity(
-                opacity: reveal(.36, .72),
-                child: Text(
-                  'AgroSense AI',
-                  style: Theme.of(c).textTheme.headlineMedium!
-                      .copyWith(color: Colors.white),
+                const SizedBox(height: 18),
+                Opacity(
+                  opacity: reveal(.36, .72),
+                  child: Text(
+                    'AgroSense AI',
+                    style: Theme.of(c).textTheme.headlineMedium!
+                        .copyWith(color: Colors.white),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 7),
-              Opacity(
-                opacity: reveal(.56, .9),
-                child: Text(
-                  c.l.tagline,
-                  style: Theme.of(c).textTheme.bodyLarge!
-                      .copyWith(color: const Color(0xffd6f4b1)),
+                const SizedBox(height: 7),
+                Opacity(
+                  opacity: reveal(.56, .9),
+                  child: Text(
+                    c.l.tagline,
+                    style: Theme.of(c).textTheme.bodyLarge!
+                        .copyWith(color: const Color(0xffd6f4b1)),
+                  ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     ),
   );
@@ -352,7 +361,8 @@ class ScanLoading extends StatelessWidget {
 }
 
 class DashboardSkeleton extends StatelessWidget {
-  const DashboardSkeleton({super.key});
+  final bool compact;
+  const DashboardSkeleton({super.key, this.compact = false});
   @override
   Widget build(BuildContext c) => _Loop((t) {
     Widget block(double width, double height) => FractionallySizedBox(
@@ -376,13 +386,20 @@ class DashboardSkeleton extends StatelessWidget {
     );
     return Column(
       children: [
-        block(1, 178),
-        block(1, 52),
-        block(.48, 22),
-        block(1, 72),
-        block(.7, 32),
-        block(.57, 22),
-        block(1, 68),
+        if (compact) ...[
+          block(1, 130),
+          block(.8, 18),
+          block(1, 26),
+          block(.65, 14),
+        ] else ...[
+          block(1, 178),
+          block(1, 52),
+          block(.48, 22),
+          block(1, 72),
+          block(.7, 32),
+          block(.57, 22),
+          block(1, 68),
+        ],
       ],
     );
   });

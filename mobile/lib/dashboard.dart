@@ -14,6 +14,8 @@ import 'calendar.dart';
 import 'farm_map.dart';
 import 'insights.dart';
 import 'markets.dart';
+import 'shop.dart';
+import 'media.dart';
 
 class Dashboard extends StatefulWidget {
   final int initialTab;
@@ -23,12 +25,17 @@ class Dashboard extends StatefulWidget {
 }
 
 class DashboardState extends State<Dashboard> with WidgetsBindingObserver {
-  late int index = widget.initialTab;
+  late int index = widget.initialTab == 7 ? 0 : widget.initialTab;
   late final visited = <int>{index};
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.initialTab == 7) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) tab(7);
+      });
+    }
   }
 
   @override
@@ -42,7 +49,41 @@ class DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  Future<void> more() async {
+    final c = context;
+    final target = await showModalBottomSheet<int>(
+      context: c,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (id, icon, title) in [
+                (7, Icons.map_outlined, c.l.farmMap),
+                (2, Icons.history, c.l.history),
+                (3, Icons.insights_outlined, c.l.insights),
+                (4, Icons.person_outline, c.l.profile),
+                (8, Icons.storefront_outlined, c.l.marketTitle),
+              ])
+                ListTile(
+                  leading: Mark(icon, size: 36),
+                  title: Text(title),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.pop(c, id),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (target != null && mounted) tab(target);
+  }
+
   void tab(int value) {
+    if (value == 7 || value == 8) {
+      open(context, value == 7 ? const FarmMap() : const MarketsPage());
+      return;
+    }
     if (index == value) return;
     FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.selectionClick();
@@ -62,6 +103,8 @@ class DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       History(onDetect: () => tab(1)),
       const AnalyticsPage(embedded: true),
       const Settings(),
+      const Assistant(),
+      const Shop(),
     ];
     return PopScope(
       canPop: index == 0,
@@ -146,37 +189,45 @@ class DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             ],
           ),
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: index,
-          onDestinationSelected: tab,
-          destinations: [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded),
-              label: c.l.home,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.center_focus_weak_rounded),
-              selectedIcon: const Icon(Icons.center_focus_strong_rounded),
-              label: c.l.detect,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.history_rounded),
-              selectedIcon: const Icon(Icons.history_rounded),
-              label: c.l.history,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.insights_outlined),
-              selectedIcon: const Icon(Icons.insights_rounded),
-              label: c.l.insights,
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.person_outline_rounded),
-              selectedIcon: Icon(Icons.person_rounded),
-              label: c.l.profile,
-            ),
-          ],
-        ),
+        bottomNavigationBar: MediaQuery.viewInsetsOf(c).bottom > 0
+            ? null
+            : NavigationBar(
+                selectedIndex: switch (index) {
+                  5 => 2,
+                  6 => 3,
+                  0 || 1 => index,
+                  _ => 4,
+                },
+                onDestinationSelected: (i) =>
+                    i == 4 ? more() : tab([0, 1, 5, 6][i]),
+                destinations: [
+                  NavigationDestination(
+                    icon: Icon(Icons.home_outlined),
+                    selectedIcon: Icon(Icons.home_rounded),
+                    label: c.l.home,
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.center_focus_weak_rounded),
+                    selectedIcon: const Icon(Icons.center_focus_strong_rounded),
+                    label: c.l.detect,
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    selectedIcon: const Icon(Icons.auto_awesome),
+                    label: c.tr('AI Chat', 'चैट'),
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.storefront_outlined),
+                    selectedIcon: const Icon(Icons.storefront),
+                    label: c.tr('Shop', 'बाज़ार'),
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.grid_view_outlined),
+                    selectedIcon: const Icon(Icons.grid_view_rounded),
+                    label: c.tr('More', 'और'),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -196,13 +247,7 @@ class Home extends StatelessWidget {
         body: const SafeArea(child: Frame(Farms())),
       ),
     );
-    void ask() => open(
-      c,
-      Scaffold(
-        appBar: AppBar(title: Text(c.l.ask)),
-        body: const SafeArea(child: Frame(Assistant())),
-      ),
-    );
+    void ask() => tab(5);
     final healthy = s.scans
         .where((a) => a['label']?.endsWith('healthy') == true)
         .length;
@@ -287,6 +332,11 @@ class Home extends StatelessWidget {
                   child: const Icon(Icons.notifications_none_rounded),
                 ),
               ),
+              IconButton(
+                tooltip: c.l.profile,
+                onPressed: () => tab(4),
+                icon: ProfilePhoto(s.user!, size: 38),
+              ),
             ],
           ),
           gap,
@@ -329,7 +379,7 @@ class Home extends StatelessWidget {
               ),
               onTap: () => tab(3),
             ),
-            Section(c.l.shortcuts),
+            Section(c.l.shortcuts, action: c.l.insights, onTap: () => tab(3)),
             LayoutBuilder(
               builder: (c, box) {
                 final width = (box.maxWidth - 10) / 2;
@@ -350,6 +400,16 @@ class Home extends StatelessWidget {
                             Icons.menu_book_rounded,
                             c.l.guide,
                             () => open(c, const Guide()),
+                          ),
+                          (
+                            Icons.storefront_outlined,
+                            sectionName(c, 'all'),
+                            () => tab(6),
+                          ),
+                          (
+                            Icons.near_me_outlined,
+                            c.tr('Nearby services', 'आस-पास सेवाएँ'),
+                            () => open(c, const FarmMap(nearby: true)),
                           ),
                         ])
                       SizedBox(
@@ -386,6 +446,7 @@ class Home extends StatelessWidget {
                 ),
               for (final row in s.scans.take(3)) ScanRow(row),
             ],
+            if (s.api.token != null) Highlights(key: ValueKey(s.lastSync)),
             Section(c.l.tip),
             Sheet(
               Row(

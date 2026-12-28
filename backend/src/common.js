@@ -21,7 +21,7 @@ export const limit = (n, minutes = 1) =>
     legacyHeaders: false,
     message: { error: "Too many requests. Try again later." },
   });
-export async function page(model, req) {
+export async function page(model, req, filter = {}) {
   const { page, size } = z
     .object({
       page: z.coerce.number().int().min(1).max(10000).default(1),
@@ -29,7 +29,7 @@ export async function page(model, req) {
     })
     .parse(req.query);
   return model
-    .find({ owner: req.user._id })
+    .find({ owner: req.user._id, ...filter })
     .sort({ createdAt: -1, _id: -1 })
     .skip((page - 1) * size)
     .limit(size)

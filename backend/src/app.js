@@ -1,5 +1,6 @@
 import { records, deleteScans } from "./records.js";
 import { markets } from "./markets.js";
+import { commerce, eraseShop } from "./commerce.js";
 import express from "express";
 import helmet from "helmet";
 import multer from "multer";
@@ -66,6 +67,7 @@ export function createApp(overrides = {}) {
   app.get("/health", (_, res) => res.json({ ok: true }));
   app.use("/auth", authRouter(integrations));
   app.use(authenticate);
+  commerce(app, integrations);
   app.post("/logout", async (req, res) => {
     await req.session.deleteOne();
     if (req.body?.token)
@@ -80,6 +82,34 @@ export function createApp(overrides = {}) {
     const input = z
       .object({
         name: str(),
+        role: z.enum([
+          "Farmer",
+          "Agricultural student",
+          "Agricultural professional",
+          "Other",
+        ]),
+        preferredCrops: z.array(str()).max(100),
+        interests: z.array(str()).max(12),
+        region: z.string().trim().max(120),
+        places: z
+          .array(
+            z.object({
+              name: str(240),
+              point: str().refine((v) => {
+                const parts = v.split(",");
+                return (
+                  parts.length === 2 &&
+                  parts.every(
+                    (n, i) =>
+                      n.trim() &&
+                      Number.isFinite(+n) &&
+                      Math.abs(+n) <= (i ? 180 : 90),
+                  )
+                );
+              }),
+            }),
+          )
+          .max(100),
         language: languages,
         favorites: z.array(str(400)).max(100),
         notifications: z.boolean(),
@@ -94,6 +124,7 @@ export function createApp(overrides = {}) {
   });
   app.delete("/me", async (req, res) => {
     const owner = req.user.id;
+    await eraseShop(req.user, integrations);
     for (const scan of await Scan.find({ owner, photo: { $exists: true } }))
       await integrations.remove(scan.photo);
     for (const model of owned) await model.deleteMany({ owner });
@@ -152,18 +183,50 @@ export function createApp(overrides = {}) {
   for (const [path, model] of Object.entries({
     activities: Activity,
     scans: Scan,
-    chat: Turn,
     notifications: Notice,
   })) {
     app.get("/" + path, async (req, res) => res.json(await page(model, req)));
   }
+  const threadName = z.string().regex(/^(legacy|[a-zA-Z0-9_-]{12,64})$/);
+  const filterThread = (name) => ({ thread: name === "legacy" ? null : name });
+  app.get("/chat", async (req, res) =>
+    res.json(
+      await page(
+        Turn,
+        req,
+        req.query.thread
+          ? filterThread(threadName.parse(req.query.thread))
+          : {},
+      ),
+    ),
+  );
+  app.delete("/chat/:thread", async (req, res) => {
+    await Turn.deleteMany({
+      owner: req.user.id,
+      ...filterThread(threadName.parse(req.params.thread)),
+    });
+    res.sendStatus(204);
+  });
   app.post("/chat", limit(12), async (req, res) => {
     const question = str(1600).parse(req.body?.question);
     const language = languages.optional().parse(req.body?.language);
-    const answer = await integrations.answer(req.user, question, language);
+    const thread = threadName.default("legacy").parse(req.body?.thread);
+    const answer = await integrations.answer(
+      req.user,
+      question,
+      language,
+      thread,
+    );
     res
       .status(201)
-      .json(await Turn.create({ owner: req.user.id, question, answer }));
+      .json(
+        await Turn.create({
+          owner: req.user.id,
+          thread: thread === "legacy" ? undefined : thread,
+          question,
+          answer,
+        }),
+      );
   });
   app.post("/devices", async (req, res) => {
     const token = str(4096).parse(req.body?.token);

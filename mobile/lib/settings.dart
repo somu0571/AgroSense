@@ -2,6 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'auth.dart';
+import 'preferences.dart';
+import 'shop.dart';
+import 'farm_map.dart';
+import 'media.dart';
+
+import 'package:image_picker/image_picker.dart';
+
 import 'data.dart';
 import 'scan.dart';
 import 'calendar.dart';
@@ -10,35 +17,6 @@ import 'ui.dart';
 
 class Settings extends StatelessWidget {
   const Settings({super.key});
-  Future<void> rename(BuildContext c, FarmState s) async {
-    String name = s.user!['name'];
-    final result = await showDialog<String>(
-      context: c,
-      builder: (d) => AlertDialog(
-        title: Text(c.l.editProfile),
-        content: TextFormField(
-          initialValue: name,
-          maxLength: 80,
-          decoration: InputDecoration(labelText: c.l.name),
-          onChanged: (v) => name = v,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d),
-            child: Text(c.l.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(d, name.trim()),
-            child: Text(c.l.save),
-          ),
-        ],
-      ),
-    );
-    if (result != null && c.mounted) {
-      await runAction(c, () => s.profile({'name': result}));
-    }
-  }
-
   @override
   Widget build(BuildContext c) {
     final s = c.watch<FarmState>();
@@ -53,20 +31,35 @@ class Settings extends StatelessWidget {
         Sheet(
           Row(
             children: [
-              CircleAvatar(
-                radius: 27,
-                backgroundColor: lime,
-                foregroundColor: forest,
-                child: Text(
-                  (u['name'] as String)
-                          .trim()
-                          .characters
-                          .firstOrNull
-                          ?.toUpperCase() ??
-                      'A',
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
+              Tooltip(
+                message: c.tr('Change profile photo', 'फ़ोटो बदलें'),
+                child: InkWell(
+                  onTap: () => runAction(c, () async {
+                    final file = await ImagePicker().pickImage(
+                      source: ImageSource.gallery,
+                      maxHeight: 640,
+                      maxWidth: 640,
+                      imageQuality: 88,
+                    );
+                    if (file != null && c.mounted) await s.avatar(file);
+                  }),
+                  child: Stack(
+                    children: [
+                      ProfilePhoto(u, size: 56),
+                      const Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: CircleAvatar(
+                          backgroundColor: Colors.white,
+                          radius: 11,
+                          child: Icon(
+                            Icons.photo_camera,
+                            size: 14,
+                            color: forest,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -83,19 +76,38 @@ class Settings extends StatelessWidget {
                       u['email'],
                       style: const TextStyle(color: Colors.white70),
                     ),
+                    if (u['role'] != null || u['region'] != null)
+                      Text(
+                        [
+                          if (u['role'] != null) preferenceLabel(c, u['role']),
+                          if ((u['region'] ?? '').isNotEmpty) u['region'],
+                        ].join(' · '),
+                        style: const TextStyle(color: lime),
+                      ),
                   ],
                 ),
               ),
               IconButton(
                 color: Colors.white,
-                tooltip: c.l.editName,
-                onPressed: s.saving ? null : () => rename(c, s),
+                tooltip: c.l.editProfile,
+                onPressed: s.saving
+                    ? null
+                    : () => open(c, const EditPreferences()),
                 icon: const Icon(Icons.edit_outlined),
               ),
             ],
           ),
           color: forest,
         ),
+        if (s.preferences.isNotEmpty) ...[
+          small,
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final name in s.preferences) Chip(label: Text(c.crop(name))),
+            ],
+          ),
+        ],
         Section(c.l.preferences),
         Sheet(
           Column(
@@ -131,6 +143,35 @@ class Settings extends StatelessWidget {
         Sheet(
           Column(
             children: [
+              for (final (icon, title, child) in <(IconData, String, Widget)>[
+                (
+                  Icons.bookmark_border,
+                  c.tr('Saved scans', 'सहेजी गई जाँच'),
+                  const History(savedOnly: true),
+                ),
+                (
+                  Icons.favorite_outline,
+                  sectionName(c, 'wishlist'),
+                  const Shop(section: 'wishlist'),
+                ),
+                (
+                  Icons.storefront_outlined,
+                  sectionName(c, 'mine'),
+                  const Shop(section: 'mine'),
+                ),
+                (
+                  Icons.bookmarks_outlined,
+                  c.tr('Saved locations', 'सहेजे गए स्थान'),
+                  const FarmMap(saved: true),
+                ),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(icon),
+                  title: Text(title),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => open(c, child),
+                ),
               for (final farm in s.farms)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -165,6 +206,16 @@ class Settings extends StatelessWidget {
               ),
             ],
           ),
+        ),
+        ListTile(
+          title: Text(c.tr('Privacy policy', 'गोपनीयता नीति')),
+          leading: const Icon(Icons.policy_outlined),
+          onTap: () => policy(c, privacy: true),
+        ),
+        ListTile(
+          title: Text(c.tr('Terms of use', 'उपयोग की शर्तें')),
+          leading: const Icon(Icons.description_outlined),
+          onTap: () => policy(c),
         ),
         Section(c.l.accountDetails),
         Row(

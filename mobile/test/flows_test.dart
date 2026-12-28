@@ -165,17 +165,24 @@ void main() {
     await t.ensureVisible(find.text('New to AgroSense? Create account'));
     await t.tap(find.text('New to AgroSense? Create account'));
     await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField).first, 'user@example.org');
-    await t.enterText(find.byType(TextField).last, 'test-login-password');
+    await t.enterText(find.byType(TextField).first, 'Sam');
+    await t.enterText(find.byType(TextField).at(1), 'user@example.org');
+    await t.enterText(find.byType(TextField).at(2), 'test-login-password');
+    await t.enterText(find.byType(TextField).at(3), 'test-login-password');
+    await t.ensureVisible(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox));
+    await t.ensureVisible(find.text('Create account'));
     await t.tap(find.text('Create account'));
     await t.pumpAndSettle();
     expect(find.text('Let’s get acquainted'), findsOneWidget);
     await capture(t, 'welcome');
     await t.enterText(find.byType(TextField).first, 'Sam');
     for (int i = 0; i < 2; i++) {
+      await t.ensureVisible(find.text('Continue'));
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
     }
+    await t.ensureVisible(find.text('Open my dashboard'));
     await t.tap(find.text('Open my dashboard'));
     await t.pumpAndSettle();
     expect(find.text('Start a scan'), findsOneWidget);
@@ -222,7 +229,7 @@ void main() {
     expect(find.text('North field'), findsOneWidget);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    await t.tap(find.text('Profile'));
+    await t.tap(find.byTooltip('Profile'));
     await t.pumpAndSettle();
     expect(find.text('Dark mode'), findsOneWidget);
     await t.pumpWidget(
@@ -356,8 +363,12 @@ void main() {
     await t.ensureVisible(find.textContaining('AgroSense पर नए'));
     await t.tap(find.textContaining('AgroSense पर नए'));
     await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField).first, 'test@example.org');
-    await t.enterText(find.byType(TextField).last, 'test-user-password');
+    await t.enterText(find.byType(TextField).first, 'सीमा');
+    await t.enterText(find.byType(TextField).at(1), 'test@example.org');
+    await t.enterText(find.byType(TextField).at(2), 'test-user-password');
+    await t.enterText(find.byType(TextField).at(3), 'test-user-password');
+    await t.ensureVisible(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox));
     await t.ensureVisible(find.text('खाता बनाएँ'));
     await t.tap(find.text('खाता बनाएँ'));
     await t.pumpAndSettle();
@@ -479,15 +490,18 @@ void main() {
       await back();
       await tap(find.byType(NavigationDestination).at(1));
       expect(find.text('तस्वीर लें'), findsOneWidget);
-      await tap(find.byType(NavigationDestination).at(2));
+      await tap(find.byType(NavigationDestination).at(4));
+      await tap(find.text('इतिहास'));
       expect(find.text('जाँच का इतिहास'), findsOneWidget);
-      await tap(find.byType(NavigationDestination).at(3));
+      await tap(find.byType(NavigationDestination).at(4));
+      await tap(find.text('विश्लेषण'));
       expect(find.text('फ़सल के अनुसार जाँच'), findsOneWidget);
       await tap(find.byType(NavigationDestination).first);
       await tap(find.text('पूछें'));
-      expect(find.text('AgroSense से पूछें'), findsOneWidget);
+      expect(find.text('AgroSense AI Assistant'), findsOneWidget);
       await back();
       await tap(find.byType(NavigationDestination).at(4));
+      await tap(find.text('प्रोफ़ाइल'));
       expect(find.text('डार्क मोड'), findsOneWidget);
       await tap(find.text('हिन्दी').hitTestable());
       await tap(find.text('English').hitTestable().last);

@@ -7,6 +7,8 @@ extension LocalText on BuildContext {
   AppLocalizations get l =>
       AppLocalizations.of(this) ?? lookupAppLocalizations(const Locale('en'));
   bool get hindi => l.localeName == 'hi';
+  String tr(String english, String translation) =>
+      hindi ? translation : english;
   String date(String? value, {bool time = false}) => value == null
       ? ''
       : DateFormat(
@@ -117,7 +119,10 @@ extension LocalText on BuildContext {
     'Gemini is unavailable. Try again later.' => l.downGemini,
     'Gemini returned incomplete data.' => l.dataGemini,
     'Gemini timed out. Please retry.' => l.timeoutGemini,
-    _ => value,
+    _ => value.replaceAll(
+      RegExp('gemini(?:_model)?', caseSensitive: false),
+      'AgroSense AI Assistant',
+    ),
   };
 
   String noticeTitle(Map<String, dynamic> notice) {

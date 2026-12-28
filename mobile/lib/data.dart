@@ -221,6 +221,66 @@ class FarmState extends ChangeNotifier {
   final Cache cache;
   bool loading = true, dark = false, offline = false, busy = false;
   Json? user, forecast, market;
+  bool remember = true;
+  String? activeThread;
+  List<String> get preferences => {
+    ...List<String>.from(user?['preferredCrops'] ?? []),
+    for (final crop in rows(farm?['crops'])) crop['name'] as String,
+  }.toList();
+  final recent = <String, List<String>>{};
+  Future<void> rememberSearch(String group, String text) async {
+    if (text.trim().isEmpty) return;
+    recent[group] = {text.trim(), ...?recent[group]}.take(8).toList();
+    await persist();
+  }
+
+  Future<Uint8List> media(String path) async {
+    final existing = _thumbnails.remove(path);
+    final result = _thumbnails[path] =
+        existing ?? api.call(path).then((v) => v as Uint8List);
+    if (_thumbnails.length > 42) _thumbnails.remove(_thumbnails.keys.first);
+    try {
+      return await result;
+    } catch (_) {
+      _thumbnails.remove(path);
+      rethrow;
+    }
+  }
+
+  Future<void> setProduct(String id, String key, bool value) async {
+    final generation = _generation;
+    await api.call(
+      '/products/$id/$key',
+      method: 'PUT',
+      body: {'enabled': value},
+    );
+    if (generation != _generation) return;
+    final list = List<String>.from(user![key] ?? [])..remove(id);
+    if (value) list.add(id);
+    user![key] = list;
+    await persist();
+    notifyListeners();
+  }
+
+  Future<void> avatar(XFile file) async {
+    final generation = _generation;
+    await api.call('/me/image', photo: file);
+    if (generation != _generation) return;
+    _thumbnails.remove('/me/image');
+    await sync();
+  }
+
+  List<Json> get places => rows(user?['places']);
+  Future<void> togglePlace(String name, String point) async {
+    final items = places;
+    if (items.any((p) => p['point'] == point)) {
+      items.removeWhere((p) => p['point'] == point);
+    } else {
+      items.add({'name': name, 'point': point});
+    }
+    await profile({'places': items});
+  }
+
   Json weatherByFarm = {};
   String? lastSync;
   List<Json> conflicts = [];
@@ -365,6 +425,9 @@ class FarmState extends ChangeNotifier {
           conflicts = rows(data['conflicts']);
           weatherByFarm = data['weatherByFarm'] ?? {};
           market = data['market'];
+          for (final key in ['map', 'shop']) {
+            recent[key] = List<String>.from(data['recent']?[key] ?? []);
+          }
           lastSync = data['lastSync'];
           _pendingLanguage = data['pendingLanguage'] == true;
           if (data['forecast']?['provider'] == 'OpenWeather') {
@@ -403,6 +466,7 @@ class FarmState extends ChangeNotifier {
       'scans': scans,
       'weatherByFarm': weatherByFarm,
       'market': market,
+      'recent': recent,
       'lastSync': lastSync,
       'conflicts': conflicts,
       'activities': activities,
@@ -441,14 +505,18 @@ class FarmState extends ChangeNotifier {
     pending = rows(old?['pending']);
     conflicts = rows(old?['conflicts']);
     await persist();
-    await cache.secure.write(
-      key: 'session',
-      value: jsonEncode({
-        'id': owner,
-        'token': api.token,
-        'endpoint': api.endpoint,
-      }),
-    );
+    if (!remember) {
+      await cache.secure.delete(key: 'session');
+    } else {
+      await cache.secure.write(
+        key: 'session',
+        value: jsonEncode({
+          'id': owner,
+          'token': api.token,
+          'endpoint': api.endpoint,
+        }),
+      );
+    }
     await sync();
     unawaited(registerPush());
   }
@@ -542,6 +610,9 @@ class FarmState extends ChangeNotifier {
     farms = [];
     scans = [];
     chat = [];
+    activeThread = null;
+    recent.clear();
+    remember = true;
     activities = [];
     notices = [];
     pending = [];
@@ -792,7 +863,7 @@ class FarmState extends ChangeNotifier {
   Future<Json> scan(XFile file, {Json? fields}) async {
     final current = _generation;
     final Json result = await api.call('/scans', photo: file, body: fields);
-    result.remove('candidates');
+    if (result['status'] != 'uncertain_disease') result.remove('candidates');
     if (current != _generation) throw ApiError('Your session changed.', 401);
     scans.insert(0, result);
     await persist();
@@ -810,12 +881,28 @@ class FarmState extends ChangeNotifier {
     return next.length == 25;
   }
 
+  String newThread() => activeThread = base64Url.encode(
+    List.generate(18, (_) => Random.secure().nextInt(256)),
+  );
+  Future<void> clearThread(String thread) async {
+    final current = _generation;
+    await api.call('/chat/$thread', method: 'DELETE');
+    if (current != _generation) return;
+    chat.removeWhere((row) => (row['thread'] ?? 'legacy') == thread);
+    await persist();
+    notifyListeners();
+  }
+
   Future<void> ask(String question) async {
     final current = _generation;
     final Json result = await api.call(
       '/chat',
       method: 'POST',
-      body: {'question': question, 'language': language},
+      body: {
+        'question': question,
+        'language': language,
+        if (activeThread != null) 'thread': activeThread,
+      },
     );
     if (current != _generation) return;
     chat.insert(0, result);
