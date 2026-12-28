@@ -67,16 +67,16 @@ class _AuthPageState extends State<AuthPage> {
     final auth = mode == AuthMode.login || mode == AuthMode.signup;
     final login = mode == AuthMode.login;
     final heading = switch (mode) {
-      AuthMode.login => 'Welcome back',
-      AuthMode.signup => 'Grow with us',
-      AuthMode.forgot => 'Forgot password?',
-      AuthMode.reset => 'Reset password',
+      AuthMode.login => c.l.welcome,
+      AuthMode.signup => c.l.join,
+      AuthMode.forgot => c.l.forgot,
+      AuthMode.reset => c.l.reset,
     };
     final action = switch (mode) {
-      AuthMode.login => 'Sign in',
-      AuthMode.signup => 'Create account',
-      AuthMode.forgot => 'Send reset code',
-      AuthMode.reset => 'Save new password',
+      AuthMode.login => c.l.signIn,
+      AuthMode.signup => c.l.signUp,
+      AuthMode.forgot => c.l.sendCode,
+      AuthMode.reset => c.l.savePassword,
     };
     return Scaffold(
       body: SafeArea(
@@ -84,13 +84,24 @@ class _AuthPageState extends State<AuthPage> {
           ListView(
             padding: const EdgeInsets.all(22),
             children: [
-              const FarmArt(
-                height: 164,
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.translate, size: 18),
+                  label: Text(c.hindi ? 'English' : 'हिन्दी'),
+                  onPressed: () => runAction(
+                    c,
+                    () => state.chooseLanguage(c.hindi ? 'English' : 'Hindi'),
+                  ),
+                ),
+              ),
+              FarmArt(
+                height: 154,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.eco_rounded, size: 40, color: lime),
+                    const AgroMark(size: 52, tile: false),
                     small,
                     Text(
                       'AgroSense AI',
@@ -100,7 +111,7 @@ class _AuthPageState extends State<AuthPage> {
                         letterSpacing: -1,
                       ),
                     ),
-                    Text('Your field companion'),
+                    Text(c.l.tagline),
                   ],
                 ),
               ),
@@ -119,17 +130,15 @@ class _AuthPageState extends State<AuthPage> {
               small,
               Text(
                 auth
-                    ? (login
-                          ? 'Sign in to check your crops and farm journal.'
-                          : 'Keep your scans, weather and farm notes in one place.')
+                    ? (login ? c.l.loginHint : c.l.signupHint)
                     : mode == AuthMode.forgot
-                    ? 'We’ll email you a single-use code.'
-                    : 'Enter the code from your email within 15 minutes.',
+                    ? c.l.forgotHint
+                    : c.l.resetHint,
                 style: TextStyle(color: muted(c)),
               ),
               if (state.problem != null)
                 Text(
-                  state.problem!,
+                  c.message(state.problem!),
                   style: TextStyle(color: Theme.of(c).colorScheme.error),
                 ),
               const SizedBox(height: 22),
@@ -137,8 +146,8 @@ class _AuthPageState extends State<AuthPage> {
                 controller: email,
                 autofillHints: const [AutofillHints.email],
                 keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
+                decoration: InputDecoration(
+                  labelText: c.l.email,
                   prefixIcon: Icon(Icons.alternate_email_rounded),
                 ),
               ),
@@ -146,7 +155,7 @@ class _AuthPageState extends State<AuthPage> {
                 gap,
                 TextField(
                   controller: code,
-                  decoration: const InputDecoration(labelText: 'Reset code'),
+                  decoration: InputDecoration(labelText: c.l.resetCode),
                 ),
               ],
               if (mode != AuthMode.forgot) ...[
@@ -158,10 +167,10 @@ class _AuthPageState extends State<AuthPage> {
                     login ? AutofillHints.password : AutofillHints.newPassword,
                   ],
                   decoration: InputDecoration(
-                    labelText: login ? 'Password' : 'Password · 8+ characters',
+                    labelText: login ? c.l.password : c.l.passwordHint,
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
-                      tooltip: 'Show or hide password',
+                      tooltip: c.l.visibility,
                       onPressed: () => setState(() => hidden = !hidden),
                       icon: Icon(
                         hidden
@@ -177,7 +186,7 @@ class _AuthPageState extends State<AuthPage> {
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     onPressed: () => change(AuthMode.forgot),
-                    child: const Text('Forgot password?'),
+                    child: Text(c.l.forgot),
                   ),
                 )
               else
@@ -185,26 +194,23 @@ class _AuthPageState extends State<AuthPage> {
               ActionButton(action, Icons.arrow_forward_rounded, submit),
               if (auth) ...[
                 gap,
-                OutlinedButton.icon(
-                  onPressed: () => runAction(c, state.google),
-                  icon: const Icon(Icons.account_circle_outlined),
-                  label: const Text('Continue with Google'),
+                ActionButton(
+                  c.l.google,
+                  Icons.account_circle_outlined,
+                  state.google,
+                  outlined: true,
                 ),
               ],
               small,
               TextButton(
                 onPressed: () =>
                     change(login ? AuthMode.signup : AuthMode.login),
-                child: Text(
-                  login
-                      ? 'New to AgroSense? Create account'
-                      : 'Back to sign in',
-                ),
+                child: Text(login ? c.l.newUser : c.l.backLogin),
               ),
               if (mode == AuthMode.forgot)
                 TextButton(
                   onPressed: () => change(AuthMode.reset),
-                  child: const Text('I already have a code'),
+                  child: Text(c.l.haveCode),
                 ),
             ],
           ),
@@ -221,15 +227,19 @@ class LanguagePicker extends StatelessWidget {
   @override
   Widget build(BuildContext c) => DropdownButtonFormField<String>(
     initialValue: value,
-    decoration: const InputDecoration(
-      labelText: 'Assistant language',
+    isExpanded: true,
+    decoration: InputDecoration(
+      labelText: c.l.language,
       prefixIcon: Icon(Icons.translate_rounded),
     ),
     items: [
       for (final lang in languages)
-        DropdownMenuItem(value: lang, child: Text(lang)),
+        DropdownMenuItem(
+          value: lang,
+          child: Text(lang == 'Hindi' ? 'हिन्दी' : lang),
+        ),
     ],
-    onChanged: (v) => onChange(v!),
+    onChanged: c.watch<FarmState>().saving ? null : (v) => onChange(v!),
   );
 }
 
@@ -241,7 +251,7 @@ class Welcome extends StatefulWidget {
 
 class _WelcomeState extends State<Welcome> {
   int step = 0;
-  String language = 'English';
+
   final name = TextEditingController(),
       location = TextEditingController(),
       size = TextEditingController(),
@@ -257,6 +267,7 @@ class _WelcomeState extends State<Welcome> {
 
   Future<void> finish({bool skip = false}) async {
     final s = context.read<FarmState>();
+    final fallbackName = context.l.farmer;
     if (!skip) {
       final acres = double.tryParse(size.text);
       if (size.text.isNotEmpty &&
@@ -275,7 +286,7 @@ class _WelcomeState extends State<Welcome> {
               acres != null) &&
           s.farms.isEmpty) {
         await s.saveFarm({
-          'name': 'My farm',
+          'name': context.l.myFarm,
           'location': location.text.trim(),
           'acres': acres,
           'crops': [
@@ -285,8 +296,8 @@ class _WelcomeState extends State<Welcome> {
       }
     }
     await s.profile({
-      'name': name.text.trim().isEmpty ? 'Farmer' : name.text.trim(),
-      'language': language,
+      'name': name.text.trim().isEmpty ? fallbackName : name.text.trim(),
+      'language': s.language,
       'onboarded': true,
     });
   }
@@ -294,6 +305,7 @@ class _WelcomeState extends State<Welcome> {
   @override
   Widget build(BuildContext c) {
     final text = Theme.of(c).textTheme;
+    final state = c.watch<FarmState>();
     return Scaffold(
       body: SafeArea(
         child: Frame(
@@ -309,13 +321,15 @@ class _WelcomeState extends State<Welcome> {
                     ),
                   Expanded(
                     child: Text(
-                      'Your farm  /  ${step + 1} of 3',
+                      c.l.setupStep(step + 1),
                       style: text.titleMedium,
                     ),
                   ),
                   TextButton(
-                    onPressed: () => runAction(c, () => finish(skip: true)),
-                    child: const Text('Skip setup'),
+                    onPressed: state.saving
+                        ? null
+                        : () => runAction(c, () => finish(skip: true)),
+                    child: Text(c.l.skipSetup),
                   ),
                 ],
               ),
@@ -331,7 +345,13 @@ class _WelcomeState extends State<Welcome> {
                 ),
               ),
               gap,
-              const FarmArt(height: 160),
+              const FarmArt(
+                height: 134,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: AgroMark(size: 72, tile: false),
+                ),
+              ),
               const SizedBox(height: 26),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 300),
@@ -347,20 +367,12 @@ class _WelcomeState extends State<Welcome> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      [
-                        'Let’s get acquainted',
-                        'Where do you grow?',
-                        'What’s growing?',
-                      ][step],
+                      [c.l.intro, c.l.where, c.l.growing][step],
                       style: text.headlineMedium,
                     ),
                     small,
                     Text(
-                      [
-                        'Choose a name and the language for AI replies.',
-                        'A nearby town helps us find your local forecast.',
-                        'Select your crops. You can add planting dates later.',
-                      ][step],
+                      [c.l.introHint, c.l.whereHint, c.l.growingHint][step],
                       style: TextStyle(color: muted(c)),
                     ),
                     gap,
@@ -368,21 +380,21 @@ class _WelcomeState extends State<Welcome> {
                       TextField(
                         controller: name,
                         textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Your name',
-                        ),
+                        decoration: InputDecoration(labelText: c.l.yourName),
                       ),
                       gap,
                       LanguagePicker(
-                        language,
-                        (v) => setState(() => language = v),
+                        state.language,
+                        (v) => runAction(c, () => state.chooseLanguage(v)),
                       ),
                     ],
                     if (step == 1) ...[
                       TextField(
                         controller: location,
-                        decoration: const InputDecoration(
-                          labelText: 'Town or city',
+                        decoration: InputDecoration(
+                          labelText: c.l.location,
+                          helperText: c.l.townHint,
+                          helperMaxLines: 3,
                           prefixIcon: Icon(Icons.place_outlined),
                         ),
                       ),
@@ -392,9 +404,9 @@ class _WelcomeState extends State<Welcome> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        decoration: const InputDecoration(
-                          labelText: 'Farm size',
-                          suffixText: 'acres',
+                        decoration: InputDecoration(
+                          labelText: c.l.farmSize,
+                          suffixText: c.l.acres,
                         ),
                       ),
                     ],
@@ -413,7 +425,7 @@ class _WelcomeState extends State<Welcome> {
                             'Beans',
                           ])
                             FilterChip(
-                              label: Text(name),
+                              label: Text(c.crop(name)),
                               selected: crops.contains(name),
                               onSelected: (value) => setState(() {
                                 if (value) {
@@ -428,9 +440,7 @@ class _WelcomeState extends State<Welcome> {
                       gap,
                       TextField(
                         controller: other,
-                        decoration: const InputDecoration(
-                          labelText: 'Other crops, separated by commas',
-                        ),
+                        decoration: InputDecoration(labelText: c.l.otherCrops),
                       ),
                     ],
                   ],
@@ -438,7 +448,7 @@ class _WelcomeState extends State<Welcome> {
               ),
               const SizedBox(height: 26),
               ActionButton(
-                step == 2 ? 'Open my dashboard' : 'Continue',
+                step == 2 ? c.l.openDashboard : c.l.nextStep,
                 Icons.arrow_forward,
                 () async {
                   if (step < 2) {
@@ -450,10 +460,7 @@ class _WelcomeState extends State<Welcome> {
               ),
               small,
               Center(
-                child: Text(
-                  'All details are optional',
-                  style: TextStyle(color: muted(c)),
-                ),
+                child: Text(c.l.optional, style: TextStyle(color: muted(c))),
               ),
             ],
           ),

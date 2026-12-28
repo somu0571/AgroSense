@@ -1,4 +1,6 @@
 PlantVillage/
+/.env
+mobile/lib/l10n/generated/
 **/.env
 .env.*
 !.env.example

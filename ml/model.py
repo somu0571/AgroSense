@@ -12,6 +12,9 @@ def transform(size, training=False):
         T.RandomResizedCrop(size, scale=(.76, 1.0)),
         T.RandomHorizontalFlip(), T.RandomVerticalFlip(),
         T.ColorJitter(.15, .15, .12),
+        T.RandomRotation(10, interpolation=T.InterpolationMode.BILINEAR, fill=(120, 120, 120)),
+        T.RandomApply([T.GaussianBlur(3, sigma=(.1, .6))], p=.1),
+        T.RandomPerspective(distortion_scale=.08, p=.15, fill=(120, 120, 120)),
     ] if training else [T.Resize((size, size))]
     return T.Compose([*operations, T.ToTensor(),
                       T.Normalize((.485, .456, .406), (.229, .224, .225))])

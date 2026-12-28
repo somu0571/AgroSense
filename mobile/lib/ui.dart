@@ -1,26 +1,20 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:intl/intl.dart';
 
 import 'data.dart';
+import 'motion.dart';
+import 'strings.dart';
 
-const forest = Color(0xff14532D),
-    fresh = Color(0xff22C55E),
-    lime = Color(0xffA3E635);
+export 'motion.dart';
+export 'strings.dart';
+
 const gap = SizedBox(height: 16),
     small = SizedBox(height: 8),
     wide = SizedBox(width: 12);
-const curve = BorderRadius.all(Radius.circular(24));
+const curve = BorderRadius.all(Radius.circular(16));
 Color muted(BuildContext c) => Theme.of(c).colorScheme.onSurfaceVariant;
 Color primary(BuildContext c) => Theme.of(c).colorScheme.primary;
-String counted(num count, String label) =>
-    '$count $label${count == 1 ? '' : 's'}';
-String dateLabel(String? value, {bool time = false}) => value == null
-    ? ''
-    : DateFormat(time ? 'd MMM · h:mm a' : 'd MMM yyyy')
-          .format(DateTime.parse(value).toLocal());
-
 ThemeData palette(Brightness brightness) {
   final night = brightness == Brightness.dark;
   final colors = ColorScheme.fromSeed(seedColor: forest, brightness: brightness)
@@ -29,7 +23,8 @@ ThemeData palette(Brightness brightness) {
         onPrimary: night ? forest : Colors.white,
         secondary: fresh,
         surface: night ? const Color(0xff17281f) : Colors.white,
-        onSurface: night ? const Color(0xffeaf5ed) : const Color(0xff132c21),
+        onSurface: night ? const Color(0xffeaf5ed) : const Color(0xff1f2923),
+        onSecondary: forest,
         onSurfaceVariant: night
             ? const Color(0xffb4c8bb)
             : const Color(0xff596c62),
@@ -37,30 +32,52 @@ ThemeData palette(Brightness brightness) {
             ? const Color(0xff214832)
             : const Color(0xffe5f5e9),
       );
-  final base = ThemeData(useMaterial3: true, colorScheme: colors);
+  final base = ThemeData(
+    useMaterial3: true,
+    colorScheme: colors,
+    fontFamilyFallback: const ['Noto Sans Devanagari'],
+  );
   const shape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.all(Radius.circular(16)),
+    borderRadius: BorderRadius.all(Radius.circular(12)),
   );
   final outline = OutlineInputBorder(
     borderRadius: BorderRadius.circular(16),
     borderSide: BorderSide(color: colors.outlineVariant.withValues(alpha: .55)),
   );
-  final bg = night ? const Color(0xff0c1912) : const Color(0xfff5f8f4);
+  final bg = night ? const Color(0xff0c1912) : const Color(0xfffaf9f3);
   return base.copyWith(
     scaffoldBackgroundColor: bg,
+    dividerTheme: DividerThemeData(
+      color: colors.outlineVariant.withValues(alpha: .62),
+      thickness: 1,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: colors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: curve),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        disabledForegroundColor: colors.onSurfaceVariant,
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      selectedColor: colors.primaryContainer,
+      shape: const StadiumBorder(),
+      side: BorderSide(color: colors.outlineVariant),
+    ),
     textTheme: base.textTheme.copyWith(
       headlineMedium: base.textTheme.headlineMedium!.copyWith(
         color: colors.onSurface,
         fontSize: 30,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -1.2,
-        height: 1.16,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -.55,
+        height: 1.26,
       ),
       titleLarge: base.textTheme.titleLarge!.copyWith(
         color: colors.onSurface,
-        fontSize: 21,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -.65,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -.35,
       ),
       titleMedium: base.textTheme.titleMedium!.copyWith(
         color: colors.onSurface,
@@ -79,9 +96,9 @@ ThemeData palette(Brightness brightness) {
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
-        fontSize: 21,
+        fontSize: 20,
         color: colors.onSurface,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         letterSpacing: -.6,
       ),
     ),
@@ -136,8 +153,8 @@ void tell(BuildContext c, Object message) {
       SnackBar(
         content: Text(
           message is ApiError || message is String
-              ? '$message'
-              : 'Unable to complete that action. Try again.',
+              ? c.message('$message')
+              : c.l.generic,
         ),
       ),
     );
@@ -159,7 +176,7 @@ Future<bool> confirm(
   BuildContext c,
   String title,
   String detail, {
-  String action = 'Delete',
+  String? action,
 }) async =>
     await showDialog<bool>(
       context: c,
@@ -169,11 +186,11 @@ Future<bool> confirm(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d, false),
-            child: const Text('Cancel'),
+            child: Text(c.l.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(d, true),
-            child: Text(action),
+            child: Text(action ?? c.l.deleteAction),
           ),
         ],
       ),
@@ -206,25 +223,18 @@ class Sheet extends StatelessWidget {
     this.onTap,
   });
   @override
-  Widget build(BuildContext c) => DecoratedBox(
-    decoration: BoxDecoration(
+  Widget build(BuildContext c) => Material(
+    color: color ?? Theme.of(c).colorScheme.surface,
+    shape: RoundedRectangleBorder(
       borderRadius: curve,
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: .045),
-          blurRadius: 22,
-          offset: const Offset(0, 5),
-        ),
-      ],
-    ),
-    child: Material(
-      color: color ?? Theme.of(c).colorScheme.surface,
-      borderRadius: curve,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(padding: EdgeInsets.all(padding), child: child),
+      side: BorderSide(
+        color: Theme.of(c).colorScheme.outlineVariant.withValues(alpha: .55),
       ),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(padding: EdgeInsets.all(padding), child: child),
     ),
   );
 }
@@ -267,8 +277,9 @@ class Empty extends StatelessWidget {
   final IconData icon;
   const Empty(this.icon, this.title, this.hint, {super.key});
   @override
-  Widget build(BuildContext c) => Sheet(
-    Row(
+  Widget build(BuildContext c) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 14),
+    child: Row(
       children: [
         Mark(icon),
         wide,
@@ -290,7 +301,14 @@ class ActionButton extends StatefulWidget {
   final String label;
   final IconData icon;
   final Future<void> Function()? action;
-  const ActionButton(this.label, this.icon, this.action, {super.key});
+  final bool outlined;
+  const ActionButton(
+    this.label,
+    this.icon,
+    this.action, {
+    super.key,
+    this.outlined = false,
+  });
   @override
   State<ActionButton> createState() => _ButtonState();
 }
@@ -300,7 +318,7 @@ class _ButtonState extends State<ActionButton> {
   @override
   Widget build(BuildContext c) => SizedBox(
     width: double.infinity,
-    child: FilledButton.icon(
+    child: (widget.outlined ? OutlinedButton.icon : FilledButton.icon)(
       onPressed: loading || widget.action == null
           ? null
           : () async {
@@ -308,12 +326,7 @@ class _ButtonState extends State<ActionButton> {
               await runAction(c, widget.action!);
               if (mounted) setState(() => loading = false);
             },
-      icon: loading
-          ? const SizedBox.square(
-              dimension: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Icon(widget.icon),
+      icon: loading ? const SyncLeaf() : Icon(widget.icon),
       label: Text(widget.label),
     ),
   );
@@ -337,8 +350,8 @@ class FarmArt extends StatelessWidget {
                 gradient: LinearGradient(
                   colors: [
                     Color(0xee093a29),
-                    Color(0x99124131),
-                    Color(0x0013412a),
+                    Color(0xbd124131),
+                    Color(0x3913412a),
                   ],
                   stops: [0, .48, 1],
                 ),

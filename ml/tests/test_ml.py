@@ -20,6 +20,7 @@ def test_every_disease_class_has_one_sourced_guide_entry():
     ]
     for entry in guide:
         assert entry["source"].startswith("https://")
+        assert all(entry["hi"][key].strip() for key in ("name", "symptoms", "care", "prevention", "cause"))
         assert all(entry[key].strip() for key in ("symptoms", "care", "prevention", "cause"))
 
 
@@ -74,8 +75,8 @@ def test_endpoint_and_checkpoint(tmp_path, monkeypatch):
         assert client.get("/health").json()["ready"]
         assert client.post("/predict", files={"image": b"bad"}, headers=headers).status_code == 422
         result = client.post("/predict", files=files, headers=headers).json()
-        assert result["label"] in ("a", "b")
-        assert 0 <= result["confidence"] <= 1
+        assert result["label"] is None and result["status"] == "unusable"
+        assert result["reason"] == "resolution"
         assert predict(load(file), image)["label"] in ("a", "b")
 
 
@@ -87,3 +88,16 @@ def test_local_model():
     doc = json.loads(Path("artifacts/manifest.json").read_text())
     with Image.open(Path("PlantVillage") / doc["test"][0][0]) as sample:
         assert predict(load(Path("artifacts/model.pt")), sample)["label"] in doc["labels"]
+
+
+def test_production_requires_credentials_and_checkpoint(monkeypatch, tmp_path):
+    monkeypatch.setenv("NODE_ENV", "production")
+    monkeypatch.delenv("ML_SERVICE_TOKEN", raising=False)
+    with pytest.raises(RuntimeError, match="ML_SERVICE_TOKEN"):
+        with TestClient(app):
+            pass
+    monkeypatch.setenv("ML_SERVICE_TOKEN", "test")
+    monkeypatch.setenv("MODEL_PATH", str(tmp_path / "absent.pt"))
+    with pytest.raises(RuntimeError, match="MODEL_PATH"):
+        with TestClient(app):
+            pass

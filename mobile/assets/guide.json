@@ -9,7 +9,14 @@
     "cause": "Xanthomonas bacteria can spread in splashes during warm, humid weather.",
     "prevention": "Use clean transplants and avoid overhead watering.",
     "care": "Separate affected seedlings and avoid handling wet plants.",
-    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-and-insect-management/bacterial-spot-of-tomato-and-pepper"
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-and-insect-management/bacterial-spot-of-tomato-and-pepper",
+    "hi": {
+      "name": "जीवाणु धब्बा",
+      "symptoms": "पत्तियों पर छोटे भूरे धब्बे और फलों पर पपड़ी जैसे निशान। टमाटर में धब्बों के किनारे पीले हो सकते हैं।",
+      "cause": "गर्म और नम मौसम में पानी की छींटों से Xanthomonas जीवाणु फैल सकते हैं।",
+      "prevention": "स्वस्थ पौध लगाएँ और ऊपर से पानी देने से बचें।",
+      "care": "प्रभावित पौध अलग रखें। गीले पौधों को न छुएँ।"
+    }
   },
   {
     "name": "Early blight",
@@ -21,7 +28,14 @@
     "cause": "Alternaria fungi persist in debris and spread in wet conditions.",
     "prevention": "Rotate away from nightshades and reduce soil splash with mulch.",
     "care": "Remove badly spotted foliage in dry weather and clean tools.",
-    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/early-blight-in-tomato-and-potato"
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/early-blight-in-tomato-and-potato",
+    "hi": {
+      "name": "अगेती झुलसा",
+      "symptoms": "सूखे धब्बों के अंदर गहरे छल्ले, अक्सर पहले निचली पत्तियों पर।",
+      "cause": "Alternaria कवक अवशेषों में बना रहता है और नमी में फैलता है।",
+      "prevention": "फ़सल चक्र में अलग कुल की फ़सल लगाएँ और पलवार से मिट्टी के छींटे घटाएँ।",
+      "care": "सूखे मौसम में बहुत प्रभावित पत्तियाँ हटाएँ और औज़ार साफ़ करें।"
+    }
   },
   {
     "name": "Late blight",
@@ -33,7 +47,14 @@
     "cause": "Phytophthora infestans spreads rapidly in cool, damp weather.",
     "prevention": "Use inspected planting material and remove volunteer plants.",
     "care": "Avoid moving suspect plants. Ask local extension for prompt confirmation and disposal guidance.",
-    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/late-blight"
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/late-blight",
+    "hi": {
+      "name": "पछेती झुलसा",
+      "symptoms": "तेज़ी से बढ़ते गहरे धब्बे। नमी में पत्ती के नीचे किनारों पर हल्की रोएँदार परत दिख सकती है।",
+      "cause": "ठंडे और नम मौसम में Phytophthora infestans तेज़ी से फैलता है।",
+      "prevention": "जाँची हुई रोपण सामग्री लें और पिछली फ़सल से अपने आप उगे पौधे हटाएँ।",
+      "care": "संदिग्ध पौधों को इधर-उधर न ले जाएँ। पुष्टि और निपटारे के लिए तुरंत स्थानीय कृषि विशेषज्ञ से पूछें।"
+    }
   },
   {
     "name": "Leaf mold",
@@ -44,7 +65,14 @@
     "cause": "The fungus Passalora fulva thrives in humid, enclosed spaces.",
     "prevention": "Space plants for air movement and water at soil level.",
     "care": "Improve ventilation, remove infected leaves and clean supports.",
-    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/tomato-leaf-mold"
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/tomato-leaf-mold",
+    "hi": {
+      "name": "पत्ती की फफूँद",
+      "symptoms": "ऊपर हल्के पीले हिस्से और नीचे जैतूनी रंग के मखमली धब्बे।",
+      "cause": "बंद और नम जगहों में Passalora fulva कवक पनपता है।",
+      "prevention": "हवा के लिए पौधों में जगह रखें और जड़ के पास पानी दें।",
+      "care": "हवा का आवागमन बढ़ाएँ, संक्रमित पत्तियाँ हटाएँ और सहारे साफ़ करें।"
+    }
   },
   {
     "name": "Septoria leaf spot",
@@ -55,7 +83,14 @@
     "cause": "Septoria lycopersici can spread from plant debris by splashing water.",
     "prevention": "Mulch, stake plants and keep leaves dry.",
     "care": "Remove affected lower leaves in dry conditions and clear crop residues.",
-    "source": "https://extension.umn.edu/garden-and-home/yard-and-garden/yard-and-garden-problems/tomato-leaf-spot-diseases"
+    "source": "https://extension.umn.edu/garden-and-home/yard-and-garden/yard-and-garden-problems/tomato-leaf-spot-diseases",
+    "hi": {
+      "name": "सेप्टोरिया पत्ती धब्बा",
+      "symptoms": "हल्के भूरे केंद्र और गहरे किनारे वाले कई छोटे गोल धब्बे। कभी-कभी काले बिंदु दिखते हैं।",
+      "cause": "पानी की छींटों से पौधों के अवशेषों से Septoria lycopersici फैल सकता है।",
+      "prevention": "पलवार दें, पौधों को सहारा दें और पत्तियाँ सूखी रखें।",
+      "care": "सूखे मौसम में प्रभावित निचली पत्तियाँ हटाएँ और फ़सल के अवशेष साफ़ करें।"
+    }
   },
   {
     "name": "Two-spotted spider mites",
@@ -66,7 +101,14 @@
     "cause": "Sap-feeding mites often build up in hot, dry, dusty conditions.",
     "prevention": "Limit dust and avoid prolonged water stress.",
     "care": "Inspect leaf undersides with a lens. Where suitable, rinse off mites and conserve natural predators.",
-    "source": "https://ipm.ucanr.edu/home-and-landscape/spider-mites/"
+    "source": "https://ipm.ucanr.edu/home-and-landscape/spider-mites/",
+    "hi": {
+      "name": "दो धब्बों वाली मकड़ी माइट",
+      "symptoms": "पत्ती के नीचे छोटे हल्के बिंदु, काँसे जैसा रंग और महीन जाला।",
+      "cause": "गर्म, सूखे और धूल भरे मौसम में रस चूसने वाले माइट बढ़ सकते हैं।",
+      "prevention": "धूल घटाएँ और लंबे समय तक पानी की कमी न होने दें।",
+      "care": "लेंस से पत्तियों की निचली सतह देखें। जहाँ उचित हो, माइट पानी से धोएँ और प्राकृतिक शत्रुओं को बचाएँ।"
+    }
   },
   {
     "name": "Target spot",
@@ -77,7 +119,14 @@
     "cause": "Corynespora cassiicola is favored by prolonged leaf wetness.",
     "prevention": "Reduce crowding and avoid long periods of wet foliage.",
     "care": "Manage weeds and crop residues. Confirm the cause because other leaf spots look similar.",
-    "source": "https://ask.ifas.ufl.edu/publication/PP351"
+    "source": "https://ask.ifas.ufl.edu/publication/PP351",
+    "hi": {
+      "name": "टारगेट धब्बा",
+      "symptoms": "भूरे धब्बे जो बढ़कर छल्लेदार घाव बन सकते हैं। अंदर की पत्तियाँ पहले प्रभावित हो सकती हैं।",
+      "cause": "पत्तियाँ देर तक गीली रहने से Corynespora cassiicola को अनुकूल दशाएँ मिलती हैं।",
+      "prevention": "घनत्व कम रखें और पत्तियाँ देर तक गीली न रहने दें।",
+      "care": "खरपतवार और फ़सल के अवशेष सँभालें। दूसरे धब्बे भी ऐसे दिख सकते हैं, इसलिए कारण की पुष्टि करें।"
+    }
   },
   {
     "name": "Yellow leaf curl virus",
@@ -88,7 +137,14 @@
     "cause": "Whiteflies transmit tomato yellow leaf curl virus.",
     "prevention": "Inspect transplants for whiteflies and choose resistant cultivars where available.",
     "care": "Consult extension about removing infected plants and managing whiteflies across the crop.",
-    "source": "https://ipm.ucanr.edu/agriculture/tomato/tomato-yellow-leaf-curl/"
+    "source": "https://ipm.ucanr.edu/agriculture/tomato/tomato-yellow-leaf-curl/",
+    "hi": {
+      "name": "पीला पत्ती मोड़क विषाणु",
+      "symptoms": "पीले किनारों वाली छोटी पत्तियाँ ऊपर मुड़ती हैं। नए पौधों की बढ़वार रुक सकती है।",
+      "cause": "सफ़ेद मक्खी टमाटर का पीला पत्ती मोड़क विषाणु फैलाती है।",
+      "prevention": "रोपाई से पहले सफ़ेद मक्खी जाँचें और उपलब्ध हो तो प्रतिरोधी किस्म चुनें।",
+      "care": "प्रभावित पौधे हटाने और पूरी फ़सल में सफ़ेद मक्खी के प्रबंधन पर कृषि विशेषज्ञ से सलाह लें।"
+    }
   },
   {
     "name": "Tomato mosaic virus",
@@ -99,6 +155,13 @@
     "cause": "Tomato mosaic virus can spread on hands, tools and contaminated seed.",
     "prevention": "Use clean seed and disinfect tools between plants.",
     "care": "Keep suspect plants separate. Confirm infection before removal as there is no curative treatment.",
-    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/tomato-viruses"
+    "source": "https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/tomato-viruses",
+    "hi": {
+      "name": "टमाटर मोज़ेक विषाणु",
+      "symptoms": "हल्के और गहरे हरे चकत्ते, विकृत या सँकरी पत्तियाँ।",
+      "cause": "टमाटर मोज़ेक विषाणु हाथों, औज़ारों और दूषित बीजों से फैल सकता है।",
+      "prevention": "स्वच्छ बीज लें और हर पौधे के बाद औज़ार कीटाणुरहित करें।",
+      "care": "संदिग्ध पौधे अलग रखें। इसका उपचार नहीं है, इसलिए हटाने से पहले संक्रमण की पुष्टि करें।"
+    }
   }
 ]

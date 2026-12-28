@@ -1,3 +1,4 @@
+import "../src/config.js";
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
@@ -33,6 +34,7 @@ test(
       const scan = await api
         .post("/scans")
         .set("Authorization", token)
+        .field("crop", "Bell pepper")
         .attach("image", sample)
         .expect(201);
       assert.ok(manifest.labels.includes(scan.body.label));
@@ -42,6 +44,16 @@ test(
         .set("Authorization", token)
         .expect(200);
       assert.equal(history.body[0]._id, scan.body._id);
+      assert.equal(history.body[0].modelVersion, scan.body.modelVersion);
+      assert.equal(history.body[0].label, manifest.labels[manifest.test[0][1]]);
+      const rice = await api
+        .post("/scans")
+        .set("Authorization", token)
+        .field("crop", "Rice")
+        .attach("image", sample)
+        .expect(201);
+      assert.equal(rice.body.status, "unsupported_crop");
+      assert.equal(rice.body.label, null);
       await api
         .post("/scans")
         .set("Authorization", token)

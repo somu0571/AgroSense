@@ -31,7 +31,9 @@ before(async () => {
           email: "two@example.com",
           sub: "second",
         }),
-        weather: async () => ({
+        weather: async (place, language) => ({
+          place,
+          language,
           days: [{ date: "2026-01-01" }],
           alerts: ["Test alert"],
         }),
@@ -96,7 +98,12 @@ test("farm ownership, crops, idempotent journaling and reminders", async () => {
   await reminders();
   await reminders();
   assert.equal(await Notice.countDocuments({ kind: "reminder" }), 1);
-  await bearer(api.get(path + "/weather")).expect(200);
+  const local = await bearer(api.get(path + "/weather?language=Hindi")).expect(
+    200,
+  );
+  assert.equal(local.body.place, "Delhi");
+  assert.equal(local.body.language, "Hindi");
+  await bearer(api.get(path + "/weather?language=invalid")).expect(400);
   await bearer(api.get(path + "/weather")).expect(200);
   assert.equal(await Notice.countDocuments({ kind: "weather" }), 1);
   assert.deepEqual((await bearer(api.get("/farms"), other)).body, []);
@@ -104,7 +111,7 @@ test("farm ownership, crops, idempotent journaling and reminders", async () => {
 test("scans, assistant, preferences and pagination", async () => {
   await bearer(api.post("/scans")).expect(422);
   await bearer(api.post("/scans"))
-    .attach("image", Buffer.from("jpeg"), "test.jpg")
+    .attach("image", Buffer.from([255, 216, 255, 217]), "test.jpg")
     .expect(201);
   assert.equal(
     (await bearer(api.get("/scans?size=1")).expect(200)).body[0].label,
@@ -121,6 +128,209 @@ test("scans, assistant, preferences and pagination", async () => {
     (await bearer(api.get("/notifications"))).body.every((n) => n.read),
   );
   await bearer(api.patch("/me")).send({ notifications: false }).expect(200);
+});
+test("calendar checks crop ownership and avoids lost updates", async () => {
+  const f = (await bearer(api.get("/farms"))).body[0];
+  const path = "/farms/" + farm;
+  const cropId = f.crops[0]._id;
+  const edited = (
+    await bearer(api.put(path))
+      .send({
+        ...f,
+        soil: "loam",
+        acres: 3,
+        crops: [
+          { ...f.crops[0], area: 2, stage: "seedling", harvest: "2026-05-05" },
+        ],
+      })
+      .expect(200)
+  ).body;
+  assert.equal(edited.crops[0]._id, cropId);
+  const data = {
+    text: "Weigh harvest",
+    clientId: "harvest 1",
+    kind: "harvest",
+    cropId,
+    date: "2026-05-05T04:30:00.000Z",
+  };
+  const route = path + "/activities";
+  await bearer(api.post(route))
+    .send({ ...data, cropId: "000000000000000000000000" })
+    .expect(409);
+  await bearer(api.post(route))
+    .send({ ...data, kg: 10, area: 4, completed: true })
+    .expect(400);
+  const task = (await bearer(api.post(route)).send(data).expect(201)).body;
+  const end = route + "/" + task._id;
+  await bearer(api.patch(end), other).send(task).expect(404);
+  const saved = (
+    await bearer(api.patch(end))
+      .send({ updatedAt: task.updatedAt, completed: true, kg: 35, area: 2 })
+      .expect(200)
+  ).body;
+  assert.equal(saved.remindAt, null);
+  await bearer(api.patch(end)).send(task).expect(409);
+  await bearer(api.get(path + "/analytics"), other).expect(404);
+  const summary = await bearer(api.get(path + "/analytics")).expect(200);
+  assert.ok(summary.body.activities.some((a) => a.kg === 35 && a.area === 2));
+  await bearer(api.delete(end))
+    .send({ updatedAt: saved.updatedAt })
+    .expect(204);
+  await bearer(api.post(route))
+    .send({
+      ...data,
+      kind: "irrigation",
+      clientId: "water 1",
+      completed: true,
+      remindAt: data.date,
+    })
+    .expect(201);
+  await reminders();
+  assert.equal(await Notice.countDocuments({ kind: "reminder" }), 1);
+});
+test("authenticated media, linked follow-ups, notes and cascading delete", async () => {
+  const uploaded = [],
+    removed = [];
+  const client = request(
+    createApp({
+      predict: async (_, crop) => ({
+        label: "Potato___healthy",
+        status: "supported",
+        crop,
+        confidence: 0.98,
+        modelVersion: "test",
+        policyVersion: 1,
+      }),
+      upload: async (file, folder) => {
+        uploaded.push(folder);
+        return { photo: folder, photoUrl: "https://example.org/" + folder };
+      },
+      image: async (photo, thumb) => Buffer.from(thumb ? "small" : "original"),
+      remove: async (photo) => removed.push(photo),
+    }),
+  );
+  const f = (await bearer(api.get("/farms"))).body[0];
+  const photo = Buffer.from([255, 216, 255, 217]);
+  const post = () => bearer(client.post("/scans"));
+  await post()
+    .attach("image", Buffer.from("not a jpeg"), "leaf.jpg")
+    .expect(422);
+  const first = (
+    await post()
+      .field("farm", farm)
+      .field("cropId", f.crops[0]._id)
+      .attach("image", photo, "leaf.jpg")
+      .expect(201)
+  ).body;
+  assert.equal(first.crop, "Potato");
+  assert.equal(first.modelVersion, "test");
+  const route = "/scans/" + first._id;
+  await bearer(client.get(route + "/image"), other).expect(404);
+  await bearer(client.delete(route), other).expect(404);
+  await bearer(client.patch(route), other)
+    .send({ notes: "private" })
+    .expect(404);
+  await bearer(client.post("/scans"), other)
+    .field("parent", first._id)
+    .attach("image", photo, "after.jpg")
+    .expect(404);
+  const thumb = await bearer(client.get(route + "/image?thumbnail=1")).expect(
+    200,
+  );
+  assert.equal(thumb.body.toString(), "small");
+  const next = (
+    await post()
+      .field("parent", first._id)
+      .attach("image", photo, "after.jpg")
+      .expect(201)
+  ).body;
+  assert.equal(next.cropId, first.cropId);
+  await bearer(client.patch("/scans/" + next._id))
+    .send({
+      observation: "same",
+      notes: "checked",
+      treatment: "record",
+      treated: "2026-06-12",
+    })
+    .expect(200);
+  assert.deepEqual(uploaded, ["disease-diagnosis", "crop-progress"]);
+  const stats = await bearer(
+    client.get("/farms/" + farm + "/analytics"),
+  ).expect(200);
+  assert.equal(stats.body.diagnoses[0].count, 2);
+  await bearer(client.delete(route)).expect(204);
+  assert.deepEqual(removed.sort(), uploaded.sort());
+  assert.equal(await Scan.countDocuments({ parent: first._id }), 0);
+});
+test("official market data parsing, dates, stale fallback and favorites", async () => {
+  let count = 0;
+  const client = request(
+    createApp({
+      marketPrices: async () => {
+        if (++count > 2) throw Error();
+        return [
+          {
+            commodity: "Tomato",
+            state: "West Bengal",
+            district: "Hooghly",
+            market: "Test",
+            arrival_date: "0" + count + "/05/2026",
+            min_price: "10",
+            max_price: "20",
+            modal_price: "15",
+          },
+          { commodity: "Tomato", arrival_date: "30/02/2026" },
+        ];
+      },
+    }),
+  );
+  const path = "/markets?commodity=Tomato";
+  await client.get(path).expect(401);
+  await bearer(client.get("/markets")).expect(400);
+  const result = await bearer(client.get(path)).expect(200);
+  assert.equal(result.body.prices[0].modal, 15);
+  assert.equal(result.body.prices.length, 1);
+  const second = await bearer(client.get(path)).expect(200);
+  assert.equal(second.body.prices[0].trend.length, 2);
+  const cache = await bearer(client.get(path)).expect(200);
+  assert.equal(cache.body.cached, true);
+  assert.equal(cache.body.prices[0].day, "2026-05-02");
+  await bearer(client.get("/markets?commodity=Rice")).expect(503);
+  await bearer(client.patch("/me"))
+    .send({ favorites: ["Test"] })
+    .expect(200);
+  assert.deepEqual((await bearer(client.get("/me"))).body.favorites, ["Test"]);
+  assert.deepEqual((await bearer(client.get("/me"), other)).body.favorites, []);
+});
+test("map setup fails closed and only publishes a platform-specific client key", async () => {
+  const env = process.env;
+  const previous = { ...env };
+  try {
+    env.MAPTILER_API_KEY = "test-android";
+    env.MAPTILER_WEB_KEY = "test-web";
+    env.MAPTILER_KEY_RESTRICTED = "false";
+    await bearer(api.get("/map-config")).expect(503);
+    env.MAPTILER_KEY_RESTRICTED = "true";
+    const web = await bearer(api.get("/map-config?platform=web")).expect(200);
+    assert.equal(web.body.key, "test-web");
+    assert.deepEqual(Object.keys(web.body).sort(), [
+      "geocoding",
+      "key",
+      "style",
+    ]);
+    assert.equal(
+      (await bearer(api.get("/map-config?platform=android"))).body.key,
+      "test-android",
+    );
+  } finally {
+    for (const k of [
+      "MAPTILER_KEY_RESTRICTED",
+      "MAPTILER_API_KEY",
+      "MAPTILER_WEB_KEY",
+    ])
+      if (previous[k] == null) delete env[k];
+      else env[k] = previous[k];
+  }
 });
 test("reset code single use, revoked sessions, logout and cascading deletion", async () => {
   await api.post("/auth/forgot").send({ email: account.email }).expect(200);

@@ -54,4 +54,5 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
+      - run: flutter build web --no-web-resources-cdn
       - run: flutter build apk --debug

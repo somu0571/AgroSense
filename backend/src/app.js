@@ -1,3 +1,5 @@
+import { records, deleteScans } from "./records.js";
+import { markets } from "./markets.js";
 import express from "express";
 import helmet from "helmet";
 import multer from "multer";
@@ -15,15 +17,36 @@ import {
 import { authRouter, authenticate } from "./auth.js";
 import { cors } from "./cors.js";
 import { fail, id, str, languages, page, limit } from "./common.js";
-import { services, checkWeather, notify } from "./services.js";
+import { services, checkWeather } from "./services.js";
 
 const crop = z.object({
   name: str(),
+  _id: id.optional(),
+  area: z.number().positive().max(1e7).nullable().optional(),
+  stage: z
+    .enum(["seedling", "vegetative", "flowering", "fruiting", "maturity"])
+    .nullable()
+    .optional(),
+  harvest: z.iso.date().nullable().optional(),
   planted: z.iso.date().optional(),
   notes: z.string().trim().max(500).optional(),
 });
+function checkIds(input, farm) {
+  const ids = new Set();
+  for (const c of input.crops) {
+    if (c._id && (!farm?.crops.id(c._id) || ids.has(c._id)))
+      fail(409, "Crop no longer available.");
+    if (c._id) ids.add(c._id);
+    if (
+      (input.acres && c.area > input.acres) ||
+      (c.harvest && c.planted && c.harvest < c.planted)
+    )
+      fail(400, "Check your input and try again.");
+  }
+}
 const farmInput = z.object({
   name: str(),
+  soil: z.string().trim().max(80).optional(),
   location: z.string().trim().max(120).default(""),
   acres: z.number().positive().max(1e7).nullable().optional(),
   crops: z.array(crop).max(100).default([]),
@@ -36,10 +59,6 @@ const farmFor = async (req) => {
   if (!farm) fail(404, "Farm not found.");
   return farm;
 };
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { files: 1, fileSize: 6 * 1024 * 1024, fields: 0 },
-});
 export function createApp(overrides = {}) {
   const integrations = { ...services, ...overrides };
   const app = express();
@@ -62,6 +81,7 @@ export function createApp(overrides = {}) {
       .object({
         name: str(),
         language: languages,
+        favorites: z.array(str(400)).max(100),
         notifications: z.boolean(),
         onboarded: z.boolean(),
       })
@@ -85,15 +105,19 @@ export function createApp(overrides = {}) {
   );
   app.post("/farms", async (req, res) => {
     const input = farmInput.parse(req.body);
+    checkIds(input);
     res.status(201).json(await Farm.create({ ...input, owner: req.user.id }));
   });
   app.put("/farms/:id", async (req, res) => {
     const farm = await farmFor(req);
-    farm.set(farmInput.parse(req.body));
+    const input = farmInput.parse(req.body);
+    checkIds(input, farm);
+    farm.set(input);
     res.json(await farm.save());
   });
   app.delete("/farms/:id", async (req, res) => {
     const farm = await farmFor(req);
+    await deleteScans({ owner: req.user.id, farm: farm.id }, integrations);
     await Activity.deleteMany({ owner: req.user.id, farm: farm.id });
     await farm.deleteOne();
     res.sendStatus(204);
@@ -101,7 +125,9 @@ export function createApp(overrides = {}) {
   app.post("/farms/:id/crops", async (req, res) => {
     const farm = await farmFor(req);
     if (farm.crops.length >= 100) fail(400, "Crop limit reached.");
-    farm.crops.push(crop.parse(req.body));
+    const item = crop.parse(req.body);
+    checkIds({ crops: [item], acres: farm.acres });
+    farm.crops.push(item);
     res.status(201).json(await farm.save());
   });
   app.delete("/farms/:id/crops/:crop", async (req, res) => {
@@ -111,26 +137,16 @@ export function createApp(overrides = {}) {
     row.deleteOne();
     res.json(await farm.save());
   });
-  app.post("/farms/:id/activities", async (req, res) => {
-    const farm = await farmFor(req);
-    const input = z
-      .object({
-        clientId: str(100),
-        text: str(500),
-        date: z.iso.datetime(),
-        remindAt: z.iso.datetime().optional(),
-      })
-      .parse(req.body);
-    const task = await Activity.findOneAndUpdate(
-      { owner: req.user.id, clientId: input.clientId },
-      { $setOnInsert: { ...input, farm: farm.id } },
-      { returnDocument: "after", upsert: true },
-    );
-    res.status(201).json(task);
-  });
+  records(app, integrations, farmFor);
+  markets(app, integrations.marketPrices);
   app.get("/farms/:id/weather", limit(60), async (req, res) =>
     res.json(
-      await checkWeather(req.user, await farmFor(req), integrations.weather),
+      await checkWeather(
+        req.user,
+        await farmFor(req),
+        integrations.weather,
+        languages.optional().parse(req.query.language),
+      ),
     ),
   );
   for (const [path, model] of Object.entries({
@@ -141,34 +157,10 @@ export function createApp(overrides = {}) {
   })) {
     app.get("/" + path, async (req, res) => res.json(await page(model, req)));
   }
-  app.post("/scans", limit(15), upload.single("image"), async (req, res) => {
-    const file = req.file;
-    if (
-      !file ||
-      !["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)
-    )
-      fail(422, "Choose a JPEG, PNG or WebP image.");
-    const result = await integrations.predict(file);
-    const photo = await integrations.upload(file);
-    let scan;
-    try {
-      scan = await Scan.create({ ...result, photo, owner: req.user.id });
-    } catch (e) {
-      if (photo) await integrations.remove(photo);
-      throw e;
-    }
-    await notify(
-      req.user,
-      "scan",
-      "Leaf scan ready",
-      "Open the result and check the symptoms before acting.",
-      scan.id,
-    );
-    res.status(201).json(scan);
-  });
   app.post("/chat", limit(12), async (req, res) => {
     const question = str(1600).parse(req.body?.question);
-    const answer = await integrations.answer(req.user, question);
+    const language = languages.optional().parse(req.body?.language);
+    const answer = await integrations.answer(req.user, question, language);
     res
       .status(201)
       .json(await Turn.create({ owner: req.user.id, question, answer }));
@@ -204,7 +196,7 @@ export function createApp(overrides = {}) {
     )
       return res
         .status(413)
-        .json({ error: "Invalid upload. Select one photo up to 6 MB." });
+        .json({ error: "Invalid upload or file too large." });
     if (error.code === 11000)
       return res.status(409).json({ error: "This entry already exists." });
     console.error("Request failed", error.name);

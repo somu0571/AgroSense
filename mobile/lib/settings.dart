@@ -13,21 +13,21 @@ class Settings extends StatelessWidget {
     final result = await showDialog<String>(
       context: c,
       builder: (d) => AlertDialog(
-        title: const Text('Edit profile'),
+        title: Text(c.l.editProfile),
         content: TextFormField(
           initialValue: name,
           maxLength: 80,
-          decoration: const InputDecoration(labelText: 'Name'),
+          decoration: InputDecoration(labelText: c.l.name),
           onChanged: (v) => name = v,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d),
-            child: const Text('Cancel'),
+            child: Text(c.l.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(d, name.trim()),
-            child: const Text('Save'),
+            child: Text(c.l.save),
           ),
         ],
       ),
@@ -46,12 +46,29 @@ class Settings extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Text('Your profile', style: style.headlineMedium),
+        Text(c.l.yourProfile, style: style.headlineMedium),
         gap,
-        Sheet(
-          Row(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
             children: [
-              const Mark(Icons.person_outline_rounded, size: 54),
+              CircleAvatar(
+                radius: 27,
+                backgroundColor: forest,
+                foregroundColor: lime,
+                child: Text(
+                  (u['name'] as String)
+                          .trim()
+                          .characters
+                          .firstOrNull
+                          ?.toUpperCase() ??
+                      'A',
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
               wide,
               Expanded(
                 child: Column(
@@ -63,43 +80,45 @@ class Settings extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Edit name',
-                onPressed: () => rename(c, s),
+                tooltip: c.l.editName,
+                onPressed: s.saving ? null : () => rename(c, s),
                 icon: const Icon(Icons.edit_outlined),
               ),
             ],
           ),
         ),
-        const Section('Preferences'),
+        Section(c.l.preferences),
         Sheet(
           Column(
             children: [
               LanguagePicker(
-                u['language'],
-                (v) => runAction(c, () => s.profile({'language': v})),
-                key: ValueKey(u['language']),
+                s.language,
+                (v) => runAction(c, () => s.chooseLanguage(v)),
+                key: ValueKey(s.language),
               ),
               small,
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 secondary: const Icon(Icons.notifications_outlined),
-                title: const Text('Notifications'),
-                subtitle: const Text('Weather, scans and reminders'),
+                title: Text(c.l.notifications),
+                subtitle: Text(c.l.notificationKinds),
                 value: u['notifications'],
-                onChanged: (v) =>
-                    runAction(c, () => s.profile({'notifications': v})),
+                onChanged: s.saving
+                    ? null
+                    : (v) =>
+                          runAction(c, () => s.profile({'notifications': v})),
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 secondary: const Icon(Icons.dark_mode_outlined),
-                title: const Text('Dark mode'),
+                title: Text(c.l.darkMode),
                 value: s.dark,
                 onChanged: s.theme,
               ),
             ],
           ),
         ),
-        const Section('Your data'),
+        Section(c.l.yourData),
         Sheet(
           Column(
             children: [
@@ -111,7 +130,7 @@ class Settings extends StatelessWidget {
                   subtitle: Text(
                     [
                       if (farm['location'] != '') farm['location'],
-                      counted(farm['crops'].length, 'crop'),
+                      c.l.cropCount(farm['crops'].length),
                     ].join(' · '),
                   ),
                   trailing: Icon(
@@ -124,28 +143,28 @@ class Settings extends StatelessWidget {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.history),
-                title: const Text('Scan history'),
+                title: Text(c.l.scanHistory),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => open(c, const History()),
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.inbox_outlined),
-                title: const Text('Notifications'),
+                title: Text(c.l.notifications),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => open(c, const Inbox()),
               ),
             ],
           ),
         ),
-        gap,
-        ActionButton('Sign out', Icons.logout, () async {
+        Section(c.l.accountDetails),
+        ActionButton(c.l.signOut, Icons.logout, () async {
           if (s.pending.isNotEmpty &&
               !await confirm(
                 c,
-                'Discard pending notes?',
-                'Signing out clears this device’s offline data.',
-                action: 'Sign out',
+                c.l.discard,
+                c.l.discardDetail,
+                action: c.l.signOut,
               )) {
             return;
           }
@@ -155,15 +174,15 @@ class Settings extends StatelessWidget {
           onPressed: () async {
             if (await confirm(
                   c,
-                  'Delete account?',
-                  'This permanently deletes your farms, history, messages and saved images.',
+                  c.l.deleteAccountTitle,
+                  c.l.deleteAccountDetail,
                 ) &&
                 c.mounted) {
               await runAction(c, () => s.signOut(delete: true));
             }
           },
           child: Text(
-            'Delete account',
+            c.l.deleteAccount,
             style: TextStyle(color: Theme.of(c).colorScheme.error),
           ),
         ),
@@ -192,11 +211,11 @@ class _InboxState extends State<Inbox> {
     final s = c.watch<FarmState>();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Notifications'),
+        title: Text(c.l.notifications),
         actions: [
           TextButton(
             onPressed: s.unread == 0 ? null : () => runAction(c, s.markRead),
-            child: const Text('Mark all read'),
+            child: Text(c.l.markRead),
           ),
         ],
       ),
@@ -208,16 +227,20 @@ class _InboxState extends State<Inbox> {
             padding: const EdgeInsets.all(20),
             children: [
               if (s.notices.isEmpty)
-                const Empty(
-                  Icons.inbox_outlined,
-                  'All caught up',
-                  'Alerts and reminders will appear here.',
-                ),
+                Empty(Icons.inbox_outlined, c.l.caughtUp, c.l.emptyInbox),
               for (final notice in s.notices)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Sheet(
-                    Row(
+                InkWell(
+                  onTap: notice['kind'] == 'scan'
+                      ? () => open(c, const History())
+                      : null,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(color: Theme.of(c).dividerColor),
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Badge(
@@ -236,13 +259,13 @@ class _InboxState extends State<Inbox> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                notice['title'],
+                                c.noticeTitle(notice),
                                 style: Theme.of(c).textTheme.titleMedium,
                               ),
-                              Text(notice['body']),
+                              Text(c.noticeBody(notice)),
                               small,
                               Text(
-                                dateLabel(notice['createdAt'], time: true),
+                                c.date(notice['createdAt'], time: true),
                                 style: TextStyle(color: muted(c), fontSize: 12),
                               ),
                             ],
@@ -250,9 +273,6 @@ class _InboxState extends State<Inbox> {
                         ),
                       ],
                     ),
-                    onTap: notice['kind'] == 'scan'
-                        ? () => open(c, const History())
-                        : null,
                   ),
                 ),
             ],

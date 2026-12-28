@@ -28,10 +28,16 @@ void main() {
       );
       api.token = user['token'];
       try {
-        final result = await api.call('/scans', photo: leaf);
+        final result = await api.call(
+          '/scans',
+          photo: leaf,
+          body: {'crop': 'Bell pepper'},
+        );
         expect(manifest['labels'], contains(result['label']));
         expect(result['confidence'], inInclusiveRange(0, 1));
         final records = await api.call('/scans');
+        expect(result['label'], manifest['labels'][manifest['test'][0][1]]);
+        expect(records.single['modelVersion'], result['modelVersion']);
         expect(records.single['_id'], result['_id']);
       } finally {
         await api.call('/me', method: 'DELETE');

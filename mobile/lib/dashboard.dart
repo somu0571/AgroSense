@@ -1,13 +1,19 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:intl/intl.dart';
+
 import 'package:provider/provider.dart';
 
 import 'data.dart';
+import 'weather.dart';
 import 'ui.dart';
 import 'scan.dart';
 import 'farms.dart';
 import 'assistant.dart';
 import 'settings.dart';
+import 'calendar.dart';
+import 'field.dart';
+import 'farm_map.dart';
+import 'insights.dart';
+import 'markets.dart';
 
 class Dashboard extends StatefulWidget {
   const Dashboard({super.key});
@@ -44,7 +50,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         bottom: false,
         child: Column(
           children: [
-            if (state.offline || state.pending.isNotEmpty)
+            if (state.offline ||
+                state.pending.isNotEmpty ||
+                state.conflicts.isNotEmpty)
               Material(
                 color: Theme.of(c).colorScheme.primaryContainer,
                 child: ListTile(
@@ -53,18 +61,34 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     state.offline ? Icons.cloud_off_outlined : Icons.sync,
                   ),
                   title: Text(
-                    state.offline
-                        ? 'Offline · showing saved data'
-                        : '${state.pending.length} activity notes pending',
+                    state.conflicts.isNotEmpty
+                        ? c.l.conflict
+                        : state.offline
+                        ? c.l.offline
+                        : c.l.pending(state.pending.length),
                   ),
                   trailing: TextButton(
-                    onPressed: state.busy ? null : state.sync,
-                    child: const Text('Retry'),
+                    onPressed: state.busy
+                        ? null
+                        : state.conflicts.isNotEmpty
+                        ? () => open(c, const CropCalendar())
+                        : state.sync,
+                    child: Text(c.l.retry),
                   ),
                 ),
               ),
-            if (state.busy)
-              const LinearProgressIndicator(minHeight: 2, color: fresh),
+            if (state.saving || (state.busy && state.farms.isNotEmpty))
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const SyncLeaf(),
+                    wide,
+                    Flexible(child: Text(c.l.syncing)),
+                  ],
+                ),
+              ),
             Expanded(
               child: Frame(
                 AnimatedSwitcher(
@@ -88,30 +112,30 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
         onDestinationSelected: tab,
-        destinations: const [
+        destinations: [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
+            label: c.l.home,
           ),
           NavigationDestination(
             icon: Icon(Icons.grass_outlined),
-            label: 'Farms',
+            label: c.l.farms,
           ),
           NavigationDestination(
             icon: Icon(Icons.document_scanner_outlined),
             selectedIcon: Icon(Icons.document_scanner_rounded),
-            label: 'Scan',
+            label: c.l.scan,
           ),
           NavigationDestination(
             icon: Icon(Icons.auto_awesome_outlined),
             selectedIcon: Icon(Icons.auto_awesome),
-            label: 'Ask AI',
+            label: c.l.ask,
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline_rounded),
             selectedIcon: Icon(Icons.person_rounded),
-            label: 'Profile',
+            label: c.l.profile,
           ),
         ],
       ),
@@ -129,12 +153,28 @@ class Home extends StatelessWidget {
     final name = (s.user?['name'] as String? ?? '').trim().split(' ').first;
     final hour = DateTime.now().hour;
     final greeting = hour < 12
-        ? 'Morning'
+        ? c.l.morning
         : hour < 17
-        ? 'Afternoon'
-        : 'Evening';
+        ? c.l.afternoon
+        : c.l.evening;
     final latest = s.notices.where((n) => n['read'] == false).firstOrNull;
     final farm = s.farm;
+    final reminders =
+        [...s.pending, ...s.activities]
+            .where(
+              (a) =>
+                  a['farm'] == s.farmId &&
+                  a['completed'] != true &&
+                  (a['remindAt'] != null ||
+                      DateTime.parse(a['date']).isAfter(DateTime.now())) &&
+                  a['reminded'] != true,
+            )
+            .toList()
+          ..sort(
+            (a, b) => (a['remindAt'] ?? a['date']).compareTo(
+              b['remindAt'] ?? b['date'],
+            ),
+          );
     return RefreshIndicator(
       onRefresh: s.sync,
       child: ListView(
@@ -149,7 +189,7 @@ class Home extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.eco_rounded, size: 18, color: primary(c)),
+                        const AgroMark(size: 28),
                         const SizedBox(width: 5),
                         Text(
                           'AgroSense AI',
@@ -163,7 +203,7 @@ class Home extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '$greeting, ${name.isEmpty ? 'Farmer' : name}',
+                      '$greeting, ${name.isEmpty ? c.l.farmer : name}',
                       style: theme.textTheme.headlineMedium,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -172,7 +212,7 @@ class Home extends StatelessWidget {
                 ),
               ),
               IconButton.filledTonal(
-                tooltip: 'Notifications',
+                tooltip: c.l.notifications,
                 onPressed: () => open(c, const Inbox()),
                 icon: Badge(
                   isLabelVisible: s.unread > 0,
@@ -183,194 +223,212 @@ class Home extends StatelessWidget {
             ],
           ),
           gap,
-          WeatherCard(() => tab(1)),
-          gap,
-          Sheet(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          if (s.busy && farm == null && s.scans.isEmpty)
+            const DashboardSkeleton()
+          else ...[
+            WeatherCard(() => tab(1)),
+            gap,
+            FilledButton.icon(
+              onPressed: () => tab(2),
+              icon: Icon(
+                Icons.document_scanner_outlined,
+                color: s.dark ? forest : lime,
+              ),
+              label: Text(c.l.startScan),
+            ),
+            small,
+            Row(
               children: [
+                Expanded(
+                  child: _Shortcut(
+                    Icons.auto_awesome_outlined,
+                    c.l.ask,
+                    () => tab(3),
+                  ),
+                ),
+                Expanded(
+                  child: _Shortcut(
+                    Icons.menu_book_outlined,
+                    c.l.guide,
+                    () => open(c, const Guide()),
+                  ),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final (icon, title, page) in <(IconData, String, Widget)>[
+                  (
+                    Icons.calendar_month_outlined,
+                    c.l.calendar,
+                    const CropCalendar(),
+                  ),
+                  (Icons.query_stats, c.l.analytics, const AnalyticsPage()),
+                  (Icons.map_outlined, c.l.farmMap, const FarmMap()),
+                  (
+                    Icons.water_drop_outlined,
+                    c.l.irrigation,
+                    const IrrigationPage(),
+                  ),
+                  (
+                    Icons.storefront_outlined,
+                    c.l.marketTitle,
+                    const MarketsPage(),
+                  ),
+                ])
+                  ActionChip(
+                    avatar: Icon(icon, size: 18, color: primary(c)),
+                    label: Text(title),
+                    onPressed: () => open(c, page),
+                  ),
+              ],
+            ),
+            small,
+            const Divider(height: 1),
+            Section(
+              c.l.overview,
+              action: farm == null ? c.l.addFarm : c.l.manage,
+              onTap: () => tab(1),
+            ),
+            if (farm == null)
+              Empty(Icons.grass, c.l.firstField, c.l.firstHint)
+            else
+              Sheet(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Mark(Icons.cottage_outlined),
+                        wide,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                farm['name'],
+                                style: theme.textTheme.titleMedium,
+                              ),
+                              Text(
+                                [
+                                  if (farm['acres'] != null)
+                                    c.l.acreCount(farm['acres']),
+                                  c.l.cropCount(farm['crops'].length),
+                                  c.l.noteCount(
+                                    s.activities
+                                        .where((a) => a['farm'] == farm['_id'])
+                                        .length,
+                                  ),
+                                ].join('  ·  '),
+                                style: TextStyle(color: muted(c)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right),
+                      ],
+                    ),
+                    if ((farm['crops'] as List).isNotEmpty) ...[
+                      small,
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final crop in farm['crops'].take(5))
+                            Chip(
+                              label: Text(c.crop(crop['name'])),
+                              visualDensity: VisualDensity.compact,
+                              side: BorderSide.none,
+                              backgroundColor:
+                                  theme.colorScheme.primaryContainer,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+                onTap: () => tab(1),
+              ),
+            if (farm != null) ...[
+              small,
+              const HealthCard(compact: true),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Mark(Icons.water_drop_outlined),
+                title: Text(c.l.irrigation),
+                subtitle: Text(waterAdvice(c, s, '')),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open(c, const IrrigationPage()),
+              ),
+            ],
+            if (reminders.isNotEmpty) ...[
+              Section(c.l.reminders),
+              for (final task in reminders.take(2))
+                ListTile(
+                  leading: const Icon(Icons.alarm),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    task['text'],
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    c.date(task['remindAt'] ?? task['date'], time: true),
+                  ),
+                  onTap: () => open(c, const CropCalendar()),
+                ),
+            ],
+            if (latest != null) ...[
+              Section(c.l.latest),
+              Sheet(
                 Row(
                   children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        color: lime,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      padding: const EdgeInsets.all(13),
-                      child: const Icon(
-                        Icons.filter_center_focus_rounded,
-                        color: forest,
-                        size: 27,
-                      ),
-                    ),
+                    const Mark(Icons.notifications_outlined),
                     wide,
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Check a leaf',
-                            style: TextStyle(
-                              fontSize: 21,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                              letterSpacing: -.6,
-                            ),
+                            c.noticeTitle(latest),
+                            style: theme.textTheme.titleMedium,
                           ),
                           Text(
-                            'Look for signs of disease',
-                            style: TextStyle(
-                              color: Color(0xffbee6c6),
-                              fontSize: 13,
-                            ),
+                            c.noticeBody(latest),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
                     ),
                   ],
                 ),
-                gap,
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: forest,
-                    minimumSize: const Size(48, 48),
-                  ),
-                  icon: const Icon(Icons.camera_alt_outlined),
-                  onPressed: () => tab(2),
-                  label: const Text('Start a scan'),
-                ),
-              ],
-            ),
-            color: forest,
-          ),
-          gap,
-          Row(
-            children: [
-              Expanded(
-                child: _Shortcut(
-                  Icons.auto_awesome_rounded,
-                  'Ask AI',
-                  () => tab(3),
-                ),
+                onTap: () => open(c, const Inbox()),
               ),
-              wide,
-              Expanded(
-                child: _Shortcut(
-                  Icons.menu_book_outlined,
-                  'Disease guide',
-                  () => open(c, const Guide()),
+            ],
+            Section(
+              c.l.recentScans,
+              action: c.l.history,
+              onTap: () => open(c, const History()),
+            ),
+            if (s.scans.isEmpty)
+              Empty(Icons.eco_outlined, c.l.emptyChecks, c.l.emptyChecksHint),
+            for (final row in s.scans.take(3)) ScanRow(row),
+            gap,
+            const MarketSummary(),
+            if (s.lastSync != null) ...[
+              small,
+              AnimatedSwitcher(
+                duration: motion(c),
+                child: Text(
+                  '${c.l.lastSync} · ${c.date(s.lastSync, time: true)}',
+                  key: ValueKey(s.lastSync),
+                  style: Theme.of(c).textTheme.bodySmall,
                 ),
               ),
             ],
-          ),
-          Section(
-            'Farm overview',
-            action: farm == null ? 'Add farm' : 'Manage',
-            onTap: () => tab(1),
-          ),
-          if (farm == null)
-            const Empty(
-              Icons.grass,
-              'Your field starts here',
-              'Add a farm to track crops and local weather.',
-            )
-          else
-            Sheet(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const Mark(Icons.cottage_outlined),
-                      wide,
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              farm['name'],
-                              style: theme.textTheme.titleMedium,
-                            ),
-                            Text(
-                              [
-                                if (farm['acres'] != null)
-                                  counted(farm['acres'], 'acre'),
-                                counted(farm['crops'].length, 'crop'),
-                                counted(
-                                  s.activities
-                                      .where((a) => a['farm'] == farm['_id'])
-                                      .length,
-                                  'recent note',
-                                ),
-                              ].join('  ·  '),
-                              style: TextStyle(color: muted(c)),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Icon(Icons.chevron_right),
-                    ],
-                  ),
-                  if ((farm['crops'] as List).isNotEmpty) ...[
-                    small,
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        for (final crop in farm['crops'].take(5))
-                          Chip(
-                            label: Text(crop['name']),
-                            visualDensity: VisualDensity.compact,
-                            side: BorderSide.none,
-                            backgroundColor: theme.colorScheme.primaryContainer,
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-              onTap: () => tab(1),
-            ),
-          if (latest != null) ...[
-            const Section('Latest update'),
-            Sheet(
-              Row(
-                children: [
-                  const Mark(Icons.notifications_outlined),
-                  wide,
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          latest['title'],
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        Text(
-                          latest['body'],
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              onTap: () => open(c, const Inbox()),
-            ),
           ],
-          Section(
-            'Recent leaf checks',
-            action: 'History',
-            onTap: () => open(c, const History()),
-          ),
-          if (s.scans.isEmpty)
-            const Empty(
-              Icons.eco_outlined,
-              'No leaf checks yet',
-              'Scan a leaf to see a possible match here.',
-            ),
-          for (final row in s.scans.take(3)) ScanRow(row),
         ],
       ),
     );
@@ -383,242 +441,9 @@ class _Shortcut extends StatelessWidget {
   final VoidCallback action;
   const _Shortcut(this.icon, this.label, this.action);
   @override
-  Widget build(BuildContext c) => Sheet(
-    Row(
-      children: [
-        Icon(icon, color: primary(c), size: 22),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-          ),
-        ),
-      ],
-    ),
-    padding: 14,
-    onTap: action,
+  Widget build(BuildContext c) => TextButton.icon(
+    onPressed: action,
+    icon: Icon(icon, size: 20),
+    label: Text(label, textAlign: TextAlign.center),
   );
-}
-
-(String, IconData) conditions(int? code) => switch (code ?? -1) {
-  0 => ('Clear', Icons.wb_sunny_outlined),
-  1 || 2 => ('Partly cloudy', Icons.wb_cloudy_outlined),
-  3 => ('Overcast', Icons.cloud_outlined),
-  45 || 48 => ('Fog', Icons.foggy),
-  >= 51 && <= 57 => ('Drizzle', Icons.grain),
-  >= 61 && <= 67 || >= 80 && <= 82 => ('Rain', Icons.water_drop_outlined),
-  >= 71 && <= 77 || 85 || 86 => ('Snow', Icons.ac_unit),
-  >= 95 => ('Storms', Icons.thunderstorm_outlined),
-  _ => ('Unavailable', Icons.cloud_off_outlined),
-};
-String unit(dynamic value, String suffix) =>
-    value == null ? '—' : '${(value as num).round()}$suffix';
-
-class WeatherCard extends StatelessWidget {
-  final VoidCallback farms;
-  const WeatherCard(this.farms, {super.key});
-  @override
-  Widget build(BuildContext c) {
-    final state = c.watch<FarmState>();
-    final w = state.forecast;
-    final noTown = (state.farm?['location'] ?? '').isEmpty;
-    if (w == null) {
-      return FarmArt(
-        height: 168,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              noTown ? 'Local weather' : 'Farm forecast',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            small,
-            Text(
-              noTown
-                  ? 'Add a town to see your forecast.'
-                  : state.busy
-                  ? 'Getting the latest forecast…'
-                  : state.weatherError ?? 'Forecast unavailable.',
-            ),
-            small,
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white,
-                side: const BorderSide(color: Colors.white60),
-                minimumSize: const Size(40, 38),
-              ),
-              onPressed: noTown ? farms : state.weather,
-              child: Text(noTown ? 'Set location' : 'Refresh'),
-            ),
-          ],
-        ),
-      );
-    }
-    final (name, icon) = conditions(w['code']);
-    return GestureDetector(
-      onTap: () => open(c, const WeatherPage()),
-      child: FarmArt(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.location_on_outlined, size: 16),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: Text(
-                    w['place'],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                const Icon(Icons.arrow_outward),
-              ],
-            ),
-            Row(
-              children: [
-                Text(
-                  unit(w['temperature'], '°'),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 52,
-                    letterSpacing: -2,
-                  ),
-                ),
-                wide,
-                Icon(icon, size: 31),
-              ],
-            ),
-            Text(
-              '$name · ${unit(w['days'][0]['rain'], '%')} rain today',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            small,
-            Text(
-              '${state.offline || state.weatherError != null ? 'Saved · ' : ''}${w['time'].replaceFirst('T', ' ')} · Open-Meteo',
-              style: const TextStyle(fontSize: 11),
-            ),
-            if (w['alerts'].isNotEmpty)
-              Text(
-                w['alerts'].join(' · '),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: lime,
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class WeatherPage extends StatelessWidget {
-  const WeatherPage({super.key});
-  @override
-  Widget build(BuildContext c) {
-    final s = c.watch<FarmState>();
-    final w = s.forecast;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Farm weather'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: s.weather,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: w == null
-          ? const Center(child: Text('No saved forecast'))
-          : Frame(
-              ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Text(w['place'], style: Theme.of(c).textTheme.headlineMedium),
-                  small,
-                  Text(
-                    'Open-Meteo · ${w['time'].replaceFirst('T', ' ')} local time',
-                  ),
-                  if (s.weatherError != null || s.offline)
-                    const Text('Saved forecast. Live updates unavailable.'),
-                  gap,
-                  Sheet(
-                    Column(
-                      children: [
-                        for (final (name, value) in [
-                          ('Temperature', unit(w['temperature'], '°C')),
-                          ('Humidity', unit(w['humidity'], '%')),
-                          ('Wind speed', unit(w['wind'], ' km/h')),
-                          (
-                            'Rain chance today',
-                            unit(w['days'][0]['rain'], '%'),
-                          ),
-                        ])
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 7),
-                            child: Row(
-                              children: [
-                                Expanded(child: Text(name)),
-                                Text(
-                                  value,
-                                  style: Theme.of(c).textTheme.titleMedium,
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (w['alerts'].isNotEmpty) ...[
-                    const Section('Forecast alerts'),
-                    Text(w['alerts'].join('\n')),
-                    const Text(
-                      'Based on forecast thresholds. Check local authorities for official warnings.',
-                    ),
-                  ],
-                  const Section('Five-day outlook'),
-                  Sheet(
-                    Column(
-                      children: [
-                        for (final day in w['days'])
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  conditions(day['code']).$2,
-                                  color: primary(c),
-                                ),
-                                wide,
-                                Expanded(
-                                  child: Text(
-                                    DateFormat('EEE d')
-                                        .format(DateTime.parse(day['date'])),
-                                  ),
-                                ),
-                                Text('${unit(day['rain'], '%')} rain'),
-                                wide,
-                                Text(
-                                  '${unit(day['low'], '°')} / ${unit(day['high'], '°')}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-    );
-  }
 }

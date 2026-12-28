@@ -15,6 +15,7 @@ class _AssistantState extends State<Assistant> {
   late final input = TextEditingController(text: widget.draft);
   final scroll = ScrollController();
   String? waiting;
+  bool more = true;
   void bottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (scroll.hasClients) {
       scroll.animateTo(
@@ -55,15 +56,15 @@ class _AssistantState extends State<Assistant> {
         children: [
           Row(
             children: [
-              const Mark(Icons.auto_awesome_rounded),
+              const AgroMark(),
               wide,
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Ask AgroSense', style: style.titleLarge),
+                    Text(c.l.askTitle, style: style.titleLarge),
                     Text(
-                      'Gemini · ${s.user?['language'] ?? 'English'}',
+                      'Gemini · ${c.hindi ? 'हिन्दी' : 'English'}',
                       style: TextStyle(color: muted(c)),
                     ),
                   ],
@@ -79,16 +80,7 @@ class _AssistantState extends State<Assistant> {
               padding: const EdgeInsets.symmetric(vertical: 12),
               children: [
                 if (waiting != null) ...[
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      width: 105,
-                      child: LinearProgressIndicator(
-                        borderRadius: curve,
-                        color: fresh,
-                      ),
-                    ),
-                  ),
+                  const AnswerLoading(),
                   small,
                   _Bubble(waiting!, true),
                 ],
@@ -96,52 +88,45 @@ class _AssistantState extends State<Assistant> {
                   _Bubble(turn['answer'], false),
                   _Bubble(turn['question'], true),
                 ],
+                if (s.chat.length >= 25 && more)
+                  ActionButton(c.l.olderChats, Icons.expand_less, () async {
+                    final hasMore = await s.olderChat();
+                    if (mounted) setState(() => more = hasMore);
+                  }, outlined: true),
                 if (s.chat.isEmpty && waiting == null)
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const FarmArt(
-                        height: 150,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.auto_awesome, size: 28, color: lime),
-                            small,
-                            Text(
-                              'What’s on your\nmind today?',
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -.7,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      const SizedBox(height: 24),
+                      Text(c.l.askIntro, style: style.headlineMedium),
                       gap,
-                      Text('Try asking', style: style.titleMedium),
+                      Text(c.l.prompts, style: style.titleMedium),
                       small,
                       for (final q in [
-                        'How can I tell if my crops need water?',
-                        'What causes yellow leaf edges?',
-                        'How do I improve soil structure?',
+                        c.l.waterPrompt,
+                        c.l.yellowPrompt,
+                        c.l.soilPrompt,
                       ])
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: Sheet(
-                            Row(
-                              children: [
-                                Expanded(child: Text(q)),
-                                wide,
-                                Icon(
-                                  Icons.north_east,
-                                  size: 17,
-                                  color: primary(c),
-                                ),
-                              ],
+                          child: InkWell(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 16,
+                                horizontal: 6,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(child: Text(q)),
+                                  wide,
+                                  Icon(
+                                    Icons.north_east,
+                                    size: 17,
+                                    color: primary(c),
+                                  ),
+                                ],
+                              ),
                             ),
-                            padding: 14,
                             onTap: () => send(q),
                           ),
                         ),
@@ -150,10 +135,7 @@ class _AssistantState extends State<Assistant> {
               ],
             ),
           ),
-          Text(
-            'AI can be wrong. Verify important advice locally.',
-            style: TextStyle(fontSize: 11, color: muted(c)),
-          ),
+          Text(c.l.aiWarning, style: TextStyle(fontSize: 11, color: muted(c))),
           small,
           TextField(
             controller: input,
@@ -162,14 +144,20 @@ class _AssistantState extends State<Assistant> {
             maxLines: 4,
             maxLength: 1600,
             decoration: InputDecoration(
-              hintText: 'Ask a farming question…',
+              hintText: c.l.question,
               counterText: '',
               suffixIcon: Padding(
                 padding: const EdgeInsets.all(5),
                 child: IconButton.filled(
-                  tooltip: 'Send',
+                  tooltip: c.l.send,
                   onPressed: waiting == null ? () => send() : null,
-                  icon: const Icon(Icons.arrow_upward_rounded),
+                  icon: waiting == null
+                      ? const Icon(
+                          Icons.arrow_upward_rounded,
+                          color: Colors.white,
+                        )
+                      : const SyncLeaf(size: 18),
+                  style: IconButton.styleFrom(backgroundColor: forest),
                 ),
               ),
             ),
@@ -193,7 +181,7 @@ class _Bubble extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: mine ? forest : Theme.of(c).colorScheme.surface,
+          color: mine ? forest : Theme.of(c).colorScheme.primaryContainer,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(21),
             topRight: const Radius.circular(21),

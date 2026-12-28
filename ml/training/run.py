@@ -61,7 +61,7 @@ def train(args, manifest, batches, device, path):
     counts = torch.bincount(torch.tensor([i for _, i in manifest["train"]]))
     criterion = torch.nn.CrossEntropyLoss(weight=(counts.float().mean()/counts).sqrt().to(device))
     scaler = torch.amp.GradScaler(device, enabled=device == "cuda")
-    best = -1
+    best, stale = -1, 0
     for epoch in range(args.epochs):
         start = time.monotonic()
         net.train()
@@ -81,11 +81,15 @@ def train(args, manifest, batches, device, path):
         score = sum(a == b for a, b in zip(truth, predictions)) / len(truth)
         print(f"Validation accuracy {score:.5f} in {time.monotonic()-start:.1f}s", flush=True)
         if score > best:
-            best = score
+            best, stale = score, 0
             torch.save(dict(state=net.state_dict(), labels=labels, size=args.size,
                             epoch=epoch+1, val_accuracy=score), path.with_suffix(".tmp"))
             path.with_suffix(".tmp").replace(path)
             (args.out / "classes.json").write_text(json.dumps(labels, indent=2))
+        else:
+            stale += 1
+            if args.patience and stale >= args.patience:
+                break
 
 
 def main():
@@ -96,6 +100,7 @@ def main():
     parser.add_argument("--batch", type=int, default=48)
     parser.add_argument("--workers", type=int, default=0)
     parser.add_argument("--epochs", type=int, default=5)
+    parser.add_argument("--patience", type=int, default=3, help="Stop after stagnant validations, zero disables")
     parser.add_argument("--scratch", action="store_true")
     parser.add_argument("--evaluate", action="store_true", help="Evaluate an existing model only")
     args = parser.parse_args()

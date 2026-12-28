@@ -16,6 +16,7 @@ const user = new Schema(
     language: { type: String, default: "English" },
     onboarded: { type: Boolean, default: false },
     notifications: { type: Boolean, default: true },
+    favorites: [String],
     devices: [String],
     resetDigest: String,
     resetUntil: Date,
@@ -29,6 +30,9 @@ export const Session = model(
 );
 const crop = new Schema({
   name: { type: String, required: true },
+  stage: String,
+  harvest: String,
+  area: Number,
   planted: String,
   notes: String,
 });
@@ -38,6 +42,7 @@ export const Farm = model(
     {
       owner,
       name: { type: String, required: true },
+      soil: String,
       location: String,
       acres: Number,
       crops: [crop],
@@ -53,24 +58,49 @@ export const Activity = model(
       farm: { type: Schema.Types.ObjectId, required: true },
       text: String,
       date: Date,
+      cropId: Schema.Types.ObjectId,
+      kind: { type: String, default: "note" },
+      completed: { type: Boolean, default: false },
+      kg: { type: Number, min: 0 },
+      area: { type: Number, min: 0 },
       clientId: String,
       remindAt: Date,
       reminded: { type: Boolean, default: false },
     },
     { timestamps: true },
-  ).index({ owner: 1, clientId: 1 }, { unique: true }),
+  )
+    .index({ owner: 1, farm: 1, date: -1 })
+    .index({ reminded: 1, remindAt: 1 })
+    .index({ owner: 1, clientId: 1 }, { unique: true }),
 );
 export const Scan = model(
   "Scan",
   new Schema(
     {
       owner,
+      farm: Schema.Types.ObjectId,
+      cropId: Schema.Types.ObjectId,
+      parent: Schema.Types.ObjectId,
+      crop: String,
+      declared: String,
+      modelVersion: String,
+      policyVersion: Number,
+      status: String,
+      reason: String,
+      treatment: String,
+      treated: String,
+      notes: String,
+      observation: String,
+      photoUrl: String,
       label: String,
       confidence: Number,
       photo: String,
     },
     { timestamps: true },
-  ).index({ owner: 1, createdAt: -1 }),
+  )
+    .index({ owner: 1, farm: 1, cropId: 1, createdAt: -1 })
+    .index({ owner: 1, parent: 1 })
+    .index({ owner: 1, createdAt: -1 }),
 );
 export const Turn = model(
   "Turn",
@@ -104,5 +134,6 @@ export const profile = ({
   name,
   language,
   notifications,
+  favorites,
   onboarded,
-}) => ({ _id, email, name, language, notifications, onboarded });
+}) => ({ _id, email, name, language, notifications, favorites, onboarded });
