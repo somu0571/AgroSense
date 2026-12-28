@@ -23,6 +23,13 @@ export function validate(env = process.env) {
     errors.push("ML_SERVICE_URL");
   if (production && !env.ML_SERVICE_TOKEN?.trim())
     errors.push("ML_SERVICE_TOKEN");
+  if (
+    env.GOOGLE_WEB_CLIENT_ID &&
+    !/^[\w-]+\.apps\.googleusercontent\.com$/.test(
+      env.GOOGLE_WEB_CLIENT_ID.trim(),
+    )
+  )
+    errors.push("GOOGLE_WEB_CLIENT_ID");
   if (Boolean(env.SMTP_URL) !== Boolean(env.MAIL_FROM))
     errors.push("SMTP_URL and MAIL_FROM together");
   if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
@@ -54,7 +61,9 @@ export function validate(env = process.env) {
     (env.MAPTILER_API_KEY || env.MAPTILER_WEB_KEY) &&
     env.MAPTILER_KEY_RESTRICTED !== "true"
   )
-    console.warn("Map delivery disabled. Restrict public keys before setting MAPTILER_KEY_RESTRICTED=true.");
+    console.warn(
+      "Map delivery disabled. Restrict public keys before setting MAPTILER_KEY_RESTRICTED=true.",
+    );
   const cloud = [
     env.CLOUDINARY_CLOUD_NAME,
     env.CLOUDINARY_API_KEY,

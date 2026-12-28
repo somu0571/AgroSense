@@ -34,7 +34,7 @@ class WeatherCard extends StatelessWidget {
     final location = state.farm?['location'] as String? ?? '';
     final missing = location.isEmpty;
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 280),
+      duration: motion(c, 280),
       child: w == null && state.fetchingWeather
           ? const WeatherLoading()
           : GestureDetector(
@@ -116,6 +116,38 @@ class WeatherCard extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (w['humidity'] != null || w['wind'] != null) ...[
+                        small,
+                        Wrap(
+                          spacing: 14,
+                          runSpacing: 6,
+                          children: [
+                            for (final (icon, label, value) in [
+                              (
+                                Icons.water_drop_outlined,
+                                c.l.humidity,
+                                unit(w['humidity'], '%'),
+                              ),
+                              (
+                                Icons.air_rounded,
+                                c.l.wind,
+                                unit(w['wind'], ' ${c.l.windUnit}'),
+                              ),
+                            ])
+                              Semantics(
+                                label: label,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(icon, color: lime, size: 17),
+                                    const SizedBox(width: 5),
+                                    Text(value),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                       small,
                       Text(
                         '${_updated(c, w)} · OpenWeather',
@@ -135,6 +167,7 @@ class WeatherCard extends StatelessWidget {
                           ),
                         ),
                     ],
+                    const SizedBox(height: 12),
                   ],
                 ),
               ),
@@ -163,7 +196,7 @@ class WeatherPage extends StatelessWidget {
       ),
       body: Frame(
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
+          duration: motion(c, 260),
           child: s.fetchingWeather
               ? const Center(child: WeatherLoading())
               : w == null

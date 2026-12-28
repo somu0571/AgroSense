@@ -20,9 +20,7 @@ class ScanPhoto extends StatefulWidget {
 class _ScanPhotoState extends State<ScanPhoto> {
   late Future<dynamic> bytes;
   void load() {
-    bytes = context.read<FarmState>().api.call(
-      '/scans/${widget.id}/image?thumbnail=${widget.thumb ? 1 : 0}',
-    );
+    bytes = context.read<FarmState>().image(widget.id, thumb: widget.thumb);
   }
 
   @override
@@ -53,7 +51,8 @@ class _ScanPhotoState extends State<ScanPhoto> {
       if (!s.hasData) return const Center(child: SyncLeaf());
       return Image.memory(
         s.data as Uint8List,
-        fit: BoxFit.contain,
+        fit: widget.thumb ? BoxFit.cover : BoxFit.contain,
+        cacheWidth: widget.thumb ? 180 : null,
         gaplessPlayback: false,
         errorBuilder: (c, e, st) => const Icon(Icons.broken_image_outlined),
       );

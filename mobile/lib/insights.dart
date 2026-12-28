@@ -198,7 +198,8 @@ class HealthCard extends StatelessWidget {
 }
 
 class AnalyticsPage extends StatefulWidget {
-  const AnalyticsPage({super.key});
+  final bool embedded;
+  const AnalyticsPage({super.key, this.embedded = false});
   @override
   State<AnalyticsPage> createState() => _AnalyticsPageState();
 }
@@ -249,9 +250,16 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         .toList();
     final estimate = yieldRange(harvests, plantFor(s, crop)?['area']);
     final stage = plantFor(s, crop)?['stage'];
+    final counts = <String, int>{};
+    for (final item in s.scans) {
+      final String? label = item['label'];
+      if (label == null) continue;
+      final name = c.crop(cropOf(label));
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
     return Scaffold(
       appBar: AppBar(
-        title: Text(c.l.analytics),
+        title: Text(widget.embedded ? c.l.insights : c.l.analytics),
         actions: [
           IconButton(
             tooltip: c.l.refresh,
@@ -264,6 +272,30 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         ListView(
           padding: const EdgeInsets.all(18),
           children: [
+            if (widget.embedded) ...[
+              Sheet(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      c.l.cropBreakdown,
+                      style: Theme.of(c).textTheme.titleLarge,
+                    ),
+                    gap,
+                    if (counts.isEmpty)
+                      Text(c.l.emptyChecksHint)
+                    else
+                      Bars([for (final e in counts.entries) (e.key, e.value)]),
+                    if (s.scans.any((i) => i['label'] == null))
+                      Text(
+                        '${c.l.unresolved} · ${s.scans.where((i) => i['label'] == null).length}',
+                        style: TextStyle(color: muted(c)),
+                      ),
+                  ],
+                ),
+              ),
+              Section(c.l.overview),
+            ],
             FieldSelector(crop, (v) => setState(() => crop = v)),
             if (s.busy)
               const DashboardSkeleton()

@@ -20,7 +20,7 @@ class _AssistantState extends State<Assistant> {
     if (scroll.hasClients) {
       scroll.animateTo(
         0,
-        duration: const Duration(milliseconds: 250),
+        duration: motion(context, 250),
         curve: Curves.easeOut,
       );
     }
@@ -54,24 +54,25 @@ class _AssistantState extends State<Assistant> {
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
       child: Column(
         children: [
-          Row(
-            children: [
-              const AgroMark(),
-              wide,
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(c.l.askTitle, style: style.titleLarge),
-                    Text(
-                      'Gemini · ${c.hindi ? 'हिन्दी' : 'English'}',
-                      style: TextStyle(color: muted(c)),
-                    ),
-                  ],
+          if (MediaQuery.viewInsetsOf(c).bottom == 0)
+            Row(
+              children: [
+                const AgroMark(),
+                wide,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(c.l.askTitle, style: style.titleLarge),
+                      Text(
+                        'Gemini · ${c.hindi ? 'हिन्दी' : 'English'}',
+                        style: TextStyle(color: muted(c)),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           small,
           Expanded(
             child: ListView(
@@ -109,11 +110,11 @@ class _AssistantState extends State<Assistant> {
                       ])
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: InkWell(
-                            child: Padding(
+                          child: Sheet(
+                            Padding(
                               padding: const EdgeInsets.symmetric(
-                                vertical: 16,
-                                horizontal: 6,
+                                vertical: 4,
+                                horizontal: 4,
                               ),
                               child: Row(
                                 children: [
@@ -127,6 +128,7 @@ class _AssistantState extends State<Assistant> {
                                 ],
                               ),
                             ),
+                            padding: 14,
                             onTap: () => send(q),
                           ),
                         ),

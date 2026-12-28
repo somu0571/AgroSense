@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -10,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'assistant.dart';
+import 'crop.dart';
 import 'data.dart';
 import 'ui.dart';
 import 'progress.dart';
@@ -65,14 +67,47 @@ const warning =
 
 class Scanner extends StatefulWidget {
   final Json? original;
-  const Scanner({super.key, this.original});
+  final VoidCallback? onHistory;
+  const Scanner({super.key, this.original, this.onHistory});
   @override
   State<Scanner> createState() => _ScannerState();
 }
 
 class _ScannerState extends State<Scanner> {
   XFile? photo;
+  Uint8List? cropped;
+  bool failed = false;
   bool scanning = false, picking = false;
+  void select(XFile? file) => setState(() {
+    photo = file;
+    cropped = null;
+    failed = false;
+  });
+  Future<void> crop() async {
+    if (photo == null || picking || scanning) return;
+    setState(() => picking = true);
+    ui.Image? image;
+    try {
+      final codec = await ui.instantiateImageCodec(await photo!.readAsBytes());
+      try {
+        image = (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
+      if (!mounted) return;
+      final bytes = await open<Uint8List>(context, CropPhoto(image));
+      if (mounted && bytes != null) {
+        setState(() {
+          cropped = bytes;
+          failed = false;
+        });
+      }
+    } finally {
+      image?.dispose();
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
   Future<void> choose(ImageSource source) async {
     if (picking || scanning) return;
     setState(() => picking = true);
@@ -83,16 +118,16 @@ class _ScannerState extends State<Scanner> {
         maxHeight: 1600,
         imageQuality: 90,
       );
-      if (file != null && mounted) setState(() => photo = file);
+      if (file != null && mounted) select(file);
     } finally {
       if (mounted) setState(() => picking = false);
     }
   }
 
   Future<void> analyze() async {
-    if (scanning || photo == null) return;
+    if (scanning || picking || photo == null) return;
     final state = context.read<FarmState>();
-    setState(() => scanning = true);
+    setState(() => picking = true);
     try {
       final original = widget.original;
       final fields = <String, dynamic>{
@@ -104,6 +139,7 @@ class _ScannerState extends State<Scanner> {
           isScrollControlled: true,
           builder: (c) => SafeArea(
             child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -148,19 +184,38 @@ class _ScannerState extends State<Scanner> {
         if (selected == null || !mounted) return;
         fields.addAll(selected);
       }
-      final item = await state.scan(photo!, fields: fields);
+      setState(() {
+        scanning = true;
+        failed = false;
+      });
+      final item = await state.scan(
+        cropped == null
+            ? photo!
+            : XFile.fromData(cropped!, mimeType: 'image/png', name: 'leaf.png'),
+        fields: fields,
+      );
       if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      setState(() => scanning = false);
       if (original != null) {
         Navigator.pop(context);
         return;
       }
-      await open(context, ResultPage(item, photo: photo));
+      await open(context, ResultPage(item, photo: photo, cropped: cropped));
       if (mounted) {
-        setState(() => photo = null);
+        select(null);
         await state.sync();
       }
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+      rethrow;
     } finally {
-      if (mounted) setState(() => scanning = false);
+      if (mounted) {
+        setState(() {
+          scanning = false;
+          picking = false;
+        });
+      }
     }
   }
 
@@ -191,6 +246,8 @@ class _ScannerState extends State<Scanner> {
                 ),
                 if (photo == null)
                   CustomPaint(painter: _Leaf())
+                else if (cropped != null)
+                  Image.memory(cropped!, fit: BoxFit.contain)
                 else
                   _preview(photo!),
                 IgnorePointer(child: CustomPaint(painter: _Corners())),
@@ -204,12 +261,22 @@ class _ScannerState extends State<Scanner> {
                         backgroundColor: Colors.black54,
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: () => setState(() => photo = null),
+                      onPressed: picking ? null : () => select(null),
                       icon: const Icon(Icons.close),
                     ),
                   ),
                 if (scanning)
                   const ScanLoading()
+                else if (picking)
+                  const ColoredBox(
+                    color: Colors.black45,
+                    child: Center(
+                      child: IconTheme(
+                        data: IconThemeData(color: lime),
+                        child: SyncLeaf(size: 48),
+                      ),
+                    ),
+                  )
                 else
                   Align(
                     alignment: const Alignment(0, .83),
@@ -243,7 +310,7 @@ class _ScannerState extends State<Scanner> {
           ActionButton(
             c.l.camera,
             Icons.photo_camera_outlined,
-            () => choose(ImageSource.camera),
+            picking ? null : () => choose(ImageSource.camera),
           ),
           small,
           OutlinedButton.icon(
@@ -259,10 +326,41 @@ class _ScannerState extends State<Scanner> {
           ActionButton(
             c.l.analyze,
             Icons.document_scanner_outlined,
-            scanning ? null : analyze,
+            scanning || picking ? null : analyze,
           ),
+          small,
+          Wrap(
+            alignment: WrapAlignment.spaceEvenly,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: picking ? null : () => runAction(c, crop),
+                icon: const Icon(Icons.crop),
+                label: Text(c.l.cropPhoto),
+              ),
+              OutlinedButton.icon(
+                onPressed: picking
+                    ? null
+                    : () => runAction(c, () => choose(ImageSource.camera)),
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: Text(c.l.retake),
+              ),
+            ],
+          ),
+          if (failed)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(
+                children: [
+                  const OutcomeIcon(success: false),
+                  wide,
+                  Expanded(child: Text(c.l.photoCheck)),
+                ],
+              ),
+            ),
           TextButton(
-            onPressed: scanning ? null : () => setState(() => photo = null),
+            onPressed: picking ? null : () => select(null),
             child: Text(c.l.changePhoto),
           ),
         ],
@@ -290,7 +388,7 @@ class _ScannerState extends State<Scanner> {
                 leading: const Mark(Icons.history),
                 title: Text(c.l.scanHistory),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => open(c, const History()),
+                onTap: widget.onHistory ?? () => open(c, const History()),
               ),
             ],
           ),
@@ -412,72 +510,238 @@ class ScanRow extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final label = scan['label'] as String?;
-    if (label == null) {
-      return ListTile(
-        leading: const Mark(Icons.image_search),
-        title: Text(outcome(c, scan)),
-        subtitle: Text(c.date(scan['createdAt'])),
-        onTap: () => open(c, ResultPage(scan)),
-      );
-    }
-    final healthy = label.endsWith('healthy');
-    return InkWell(
-      onTap: () => open(c, ResultPage(scan)),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 13),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: Theme.of(c).dividerColor)),
-        ),
-        child: Row(
+    final score = scan['confidence'] as num?;
+    final crop = label == null ? scan['declared'] : cropOf(label);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Sheet(
+        Row(
           children: [
-            Mark(
-              healthy ? Icons.eco_outlined : Icons.biotech_outlined,
-              size: 40,
-            ),
+            if (scan['photo'] != null && scan['_id'] != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(15),
+                child: SizedBox.square(
+                  dimension: 52,
+                  child: ScanPhoto(scan['_id'], thumb: true),
+                ),
+              )
+            else
+              Mark(
+                label == null
+                    ? Icons.image_search
+                    : label.endsWith('healthy')
+                    ? Icons.eco_outlined
+                    : Icons.biotech_outlined,
+              ),
             wide,
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    diseaseName(c, label),
+                    label == null ? outcome(c, scan) : diseaseName(c, label),
                     style: Theme.of(c).textTheme.titleMedium,
                   ),
                   Text(
-                    '${c.crop(cropOf(label))} · ${c.date(scan['createdAt'])}',
-                    style: TextStyle(color: muted(c), fontSize: 13),
+                    [
+                      if (crop != null && !['unknown', 'other'].contains(crop))
+                        c.crop(crop),
+                      if (label != null && score != null)
+                        '${(score * 100).toStringAsFixed(1)}%',
+                    ].join('  ·  '),
+                    style: TextStyle(
+                      color: primary(c),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                  if (scan['createdAt'] != null)
+                    Text(
+                      c.date(scan['createdAt'], time: true),
+                      style: TextStyle(color: muted(c), fontSize: 12),
+                    ),
                 ],
               ),
             ),
-            const SizedBox(width: 6),
-            Text(
-              '${(scan['confidence'] * 100).toStringAsFixed(1)}%',
-              style: TextStyle(fontWeight: FontWeight.w700, color: primary(c)),
-            ),
-            const Icon(Icons.chevron_right, size: 18),
+            const Icon(Icons.chevron_right_rounded, size: 20),
           ],
         ),
+        padding: 14,
+        onTap: () => open(c, ResultPage(scan)),
       ),
     );
   }
 }
 
-class History extends StatelessWidget {
-  const History({super.key});
+enum ScanFilter { all, healthy, disease, other }
+
+class History extends StatefulWidget {
+  final VoidCallback? onDetect;
+  const History({super.key, this.onDetect});
+  @override
+  State<History> createState() => _HistoryState();
+}
+
+class _HistoryState extends State<History> {
+  final input = TextEditingController();
+  ScanFilter filter = ScanFilter.all;
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext c) {
-    final rows = c.watch<FarmState>().scans;
+    final state = c.watch<FarmState>();
+    final search = input.text.trim().toLowerCase();
+    final rows = state.scans.where((item) {
+      final label = item['label'] as String?;
+      final category = label == null
+          ? ScanFilter.other
+          : label.endsWith('healthy')
+          ? ScanFilter.healthy
+          : ScanFilter.disease;
+      if (filter != ScanFilter.all && category != filter) return false;
+      if (search.isEmpty) return true;
+      return [
+        if (label != null) ...[
+          label,
+          titleOf(label),
+          diseaseName(c, label),
+          cropOf(label),
+          c.crop(cropOf(label)),
+        ] else
+          outcome(c, item),
+        if (item['declared'] != null) c.crop(item['declared']),
+        item['notes'],
+        item['treatment'],
+        c.date(item['createdAt']),
+      ].whereType<String>().join(' ').toLowerCase().contains(search);
+    }).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(c.l.scanHistory)),
+      appBar: AppBar(
+        title: Text(c.l.scanHistory),
+        actions: [
+          IconButton(
+            tooltip: c.l.refresh,
+            onPressed: state.busy ? null : state.sync,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
       body: Frame(
-        rows.isEmpty
-            ? Empty(Icons.eco_outlined, c.l.emptyScans, c.l.firstResult)
-            : ListView.builder(
-                padding: const EdgeInsets.all(20),
-                itemCount: rows.length,
-                itemBuilder: (c, i) => ScanRow(rows[i]),
-              ),
+        RefreshIndicator(
+          onRefresh: state.sync,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              if (state.scans.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
+                    child: Column(
+                      children: [
+                        TextField(
+                          controller: input,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: c.l.scanSearch,
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            suffixIcon: input.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.clear),
+                                    onPressed: () => setState(input.clear),
+                                  ),
+                          ),
+                        ),
+                        small,
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Wrap(
+                            spacing: 6,
+                            children: [
+                              for (final f in ScanFilter.values)
+                                ChoiceChip(
+                                  showCheckmark: false,
+                                  label: Text(
+                                    [
+                                      c.l.allChecks,
+                                      c.l.healthyCount,
+                                      c.l.matches,
+                                      c.l.unresolved,
+                                    ][f.index],
+                                  ),
+                                  selected: filter == f,
+                                  onSelected: (_) => setState(() => filter = f),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (state.scans.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      children: [
+                        if (state.busy)
+                          const DashboardSkeleton()
+                        else ...[
+                          const FarmArt(height: 160),
+                          gap,
+                          Text(
+                            c.l.emptyScans,
+                            style: Theme.of(c).textTheme.titleLarge,
+                          ),
+                          small,
+                          Text(c.l.firstResult),
+                          gap,
+                          FilledButton.icon(
+                            icon: const Icon(Icons.center_focus_strong),
+                            label: Text(c.l.startScan),
+                            onPressed:
+                                widget.onDetect ??
+                                () => open(
+                                  c,
+                                  Scaffold(
+                                    appBar: AppBar(title: Text(c.l.detect)),
+                                    body: const Frame(Scanner()),
+                                  ),
+                                ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                )
+              else if (rows.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Empty(
+                      Icons.search_off,
+                      c.l.noMatches,
+                      c.l.noResults,
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 32),
+                  sliver: SliverList.builder(
+                    itemCount: rows.length,
+                    itemBuilder: (_, i) =>
+                        ScanRow(rows[i], key: ValueKey(rows[i]['_id'] ?? i)),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -486,30 +750,68 @@ class History extends StatelessWidget {
 class ResultPage extends StatelessWidget {
   final Json item;
   final XFile? photo;
-  const ResultPage(this.item, {this.photo, super.key});
+  final Uint8List? cropped;
+  const ResultPage(this.item, {this.photo, this.cropped, super.key});
   @override
   Widget build(BuildContext c) {
     final label = item['label'] as String?;
-    final score = (item['confidence'] as num?)?.toDouble() ?? 0;
+    final score = (item['confidence'] as num?)?.toDouble();
     return Scaffold(
-      appBar: AppBar(title: Text(c.l.result)),
+      appBar: AppBar(
+        title: Text(c.l.result),
+        actions: [
+          if (item['_id'] != null)
+            IconButton(
+              tooltip: c.l.remove,
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () async {
+                final state = c.read<FarmState>();
+                if (await confirm(c, c.l.remove, c.l.removeScan) && c.mounted) {
+                  final ok = await runAction(c, () => state.updateScan(item));
+                  if (ok && c.mounted) Navigator.pop(c);
+                }
+              },
+            ),
+        ],
+      ),
       body: Frame(
         ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            if (photo != null) ...[
+            if (photo != null ||
+                (item['photo'] != null && item['_id'] != null)) ...[
               ClipRRect(
                 borderRadius: curve,
-                child: _preview(photo!, height: 192),
+                child: ColoredBox(
+                  color: const Color(0xff10291d),
+                  child: SizedBox(
+                    height: 236,
+                    child: InteractiveViewer(
+                      maxScale: 4,
+                      child: cropped != null
+                          ? Image.memory(cropped!, fit: BoxFit.contain)
+                          : photo != null
+                          ? _preview(photo!)
+                          : ScanPhoto(item['_id']),
+                    ),
+                  ),
+                ),
               ),
               gap,
+            ],
+            if (item['createdAt'] != null) ...[
+              Text(
+                '${c.l.scanTime} · ${c.date(item['createdAt'], time: true)}',
+                style: TextStyle(color: muted(c)),
+              ),
+              small,
             ],
             if (label == null)
               Sheet(
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Mark(Icons.image_search),
+                    const OutcomeIcon(success: false),
                     gap,
                     Text(
                       outcome(c, item),
@@ -525,6 +827,8 @@ class ResultPage extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const OutcomeIcon(success: true),
+                    small,
                     Text(
                       c.l.match(c.crop(cropOf(label)).toUpperCase()),
                       style: TextStyle(
@@ -540,18 +844,25 @@ class ResultPage extends StatelessWidget {
                       style: Theme.of(c).textTheme.headlineMedium,
                     ),
                     gap,
-                    LinearProgressIndicator(
-                      value: score,
-                      minHeight: 6,
-                      borderRadius: curve,
-                      color: score < .7 ? const Color(0xffdd9532) : fresh,
-                    ),
-                    small,
-                    Text(
-                      c.l.confidence((score * 100).toStringAsFixed(1)),
-                      style: Theme.of(c).textTheme.titleMedium,
-                    ),
-                    if (score < .7) Text(c.l.uncertain),
+                    if (score != null) ...[
+                      TweenAnimationBuilder<double>(
+                        duration: motion(c, 550),
+                        curve: Curves.easeOut,
+                        tween: Tween(begin: 0, end: score),
+                        builder: (_, v, _) => LinearProgressIndicator(
+                          value: v,
+                          minHeight: 6,
+                          borderRadius: curve,
+                          color: score < .7 ? const Color(0xffdd9532) : fresh,
+                        ),
+                      ),
+                      small,
+                      Text(
+                        c.l.confidence((score * 100).toStringAsFixed(1)),
+                        style: Theme.of(c).textTheme.titleMedium,
+                      ),
+                      if (score < .7) Text(c.l.uncertain),
+                    ],
                     small,
                     Text(c.l.closedSet),
                   ],
@@ -569,7 +880,7 @@ class ResultPage extends StatelessWidget {
                 style: Theme.of(c).textTheme.bodySmall,
               ),
             if (item['_id'] != null) ...[
-              if (item['photo'] == null) Text(c.l.noImage),
+              if (item['photo'] == null && photo == null) Text(c.l.noImage),
               small,
               FilledButton.tonalIcon(
                 onPressed: () async {
@@ -733,12 +1044,35 @@ class Advice extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (key, title) in [
-          ('symptoms', c.l.symptomsLabel),
-          ('cause', c.l.causeLabel),
-          ('prevention', c.l.preventionLabel),
-          ('care', c.l.careLabel),
-        ]) ...[Section(title), Text(c.hindi ? entry['hi'][key] : entry[key])],
+        for (final (key, title, icon) in [
+          ('symptoms', c.l.symptomsLabel, Icons.search_rounded),
+          ('cause', c.l.causeLabel, Icons.biotech_outlined),
+          ('care', c.l.careLabel, Icons.healing_outlined),
+          ('prevention', c.l.preventionLabel, Icons.shield_outlined),
+        ]) ...[
+          small,
+          Sheet(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Mark(icon, size: 36),
+                    wide,
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: Theme.of(c).textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+                small,
+                Text(c.hindi ? entry['hi'][key] : entry[key]),
+              ],
+            ),
+          ),
+        ],
         gap,
         OutlinedButton.icon(
           onPressed: () => runAction(c, () async {

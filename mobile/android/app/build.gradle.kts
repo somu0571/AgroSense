@@ -12,6 +12,16 @@ val signing = Properties()
 val keyFile = rootProject.file("key.properties")
 if (keyFile.exists()) keyFile.inputStream().use { signing.load(it) }
 
+// Keep debug builds available on contributors' machines. Never publish unsigned output.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        check(keyFile.isFile && listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+            .all { !signing.getProperty(it).isNullOrBlank() }) {
+            "Release signing requires android/key.properties and a private upload keystore."
+        }
+    }
+}
+
 android {
     namespace = "com.agrosense.agrosense"
     compileSdk = flutter.compileSdkVersion

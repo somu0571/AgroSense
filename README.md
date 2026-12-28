@@ -6,7 +6,8 @@ AgroSense helps growers keep a farm journal, screen leaf photos and decide what 
 
 - Email sign-up, password recovery by email, verified Google sign-in, revocable sessions and account deletion.
 - Optional farm setup, multiple farms, crop details, planting dates, activity notes and scheduled reminders.
-- Camera and gallery screening for tomato, potato and bell pepper. Choose a registered crop for farm analytics or a standalone crop for an unlinked check. The app shows a label and model score only for accepted photos. Rejections give a reason and next step. History and the disease guide work offline.
+- Home, Detect, History, Insights and Profile keep their state when you switch tabs. Open Farms, Ask AI, Crop calendar and Disease guide from Home. Android supports `agrosense://app/home`, `agrosense://app/detect`, `agrosense://app/history`, `agrosense://app/insights` and `agrosense://app/profile` after sign-in.
+- Camera and gallery screening for tomato, potato and bell pepper. Pinch and drag to crop a photo before uploading. Search History by crop, disease or notes and filter by outcome. Choose a registered crop for farm analytics or a standalone crop for an unlinked check. The app shows a label and model score only for accepted photos. Rejections give a reason and next step. Saved records and the disease guide work offline. Private images load from the API.
 - English and हिन्दी throughout sign-in, farm setup, the dashboard, disease screening and guide, reminders, weather, errors and the assistant. Change the app language in onboarding or Profile. The app remembers it locally and syncs the preference with your account.
 - [OpenWeather current conditions](https://openweathermap.org/api/current) and a [five-day outlook](https://openweathermap.org/api/forecast5) use the selected farm’s city (for example `Pune,IN`) or decimal coordinates (`18.52, 73.85`). Tap the dashboard forecast for feels-like temperature, humidity, wind, sunrise and sunset. The server groups three-hour periods by farm-local date and returns up to five dates. Ranges reflect available intervals, which can cover only part of a day. Rain values are the largest reported three-hour probabilities per date. A dash marks missing data. The server caches successful lookups for ten minutes. Saved forecasts keep their original update time.
 - The Gemini assistant sends your question, last six exchanges and farm context (locations, acreage, crops and planting dates) to Google through Express. It answers in your chosen language. Review the draft before sending a question from a result. The assistant is instructed to state uncertainty and avoid prescribing pesticides or dosages. Verify recommendations with a local expert.
@@ -136,13 +137,15 @@ flutter pub get
 flutter run
 ```
 
-Android emulators use `10.0.2.2:3000` by default. Web and desktop default to `localhost:3000`. On a USB device run `adb reverse tcp:3000 tcp:3000` and `flutter run --dart-define=API_URL=http://127.0.0.1:3000`. Use HTTPS for deployment. For local web testing use `flutter run -d chrome` and a development API.
+Debug Android builds use the emulator host `10.0.2.2:3000`. Android release builds without a fixed API URL default to `http://127.0.0.1:3000` for `adb reverse tcp:3000 tcp:3000`. Use Server settings on the sign-in screen to test and save a trusted HTTPS server. A compiled `API_URL` locks the server selection. Web and desktop default to `localhost:3000`. On a USB device run `adb reverse tcp:3000 tcp:3000` and `flutter run --dart-define=API_URL=http://127.0.0.1:3000`. Use HTTPS for deployment. For local web testing use `flutter run -d chrome` and a development API.
 
 For public overrides set `API_URL`, `GOOGLE_WEB_CLIENT_ID` or `ENABLE_FCM` in the root file. From `mobile/` use this PowerShell allowlist. It passes only those public options to the app. Never pass the full `.env` to Flutter.
 
 ```powershell
-$public = node --env-file=../.env -e "for(const k of ['API_URL','GOOGLE_WEB_CLIENT_ID','ENABLE_FCM']) if(process.env[k]) console.log('--dart-define='+k+'='+process.env[k])"
+$public = @(node --env-file=../.env -e "for(const k of ['API_URL','GOOGLE_WEB_CLIENT_ID','ENABLE_FCM']) if(process.env[k]) console.log('--dart-define='+k+'='+process.env[k])")
 flutter run @public
+# With signing configured, build the Android release with the same public options.
+flutter build apk --release @public
 ```
 
 ## Configuration
@@ -168,7 +171,7 @@ flutter run @public
 
 Generate independent random values for the JWT and ML secrets with `node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"`. Express warns about missing provider keys in development and returns an actionable error for that feature. In production both provider keys are required. Requests have bounded timeouts, retry a transient failure once, and report quota errors without retrying them automatically.
 
-Add an Android OAuth client with the application's package `com.agrosense.agrosense` and signing certificate SHA-1. Use a web client in the same project. A verified Google address matching an existing password account must use that password account.
+Add an Android OAuth client with the application's package `com.agrosense.agrosense` and signing certificate SHA-1. Use a Web OAuth client in the same project. Set its public client ID in the server’s root `GOOGLE_WEB_CLIENT_ID` and restart Express. Android retrieves that value from `GET /auth/config` when no client ID was compiled. Register a separate Android client for each signing certificate. This flow uses native sign-in and server ID token verification. Firebase is optional for push. A verified Google address matching an existing password account must use that password account.
 
 To enable push, register the Android package in Firebase, put the downloaded `google-services.json` in `mobile/android/app/`, configure Firebase Admin on the API and build with `ENABLE_FCM=true`. The app requests permission and registers device tokens. In-app notices remain available without Firebase. While the API runs it checks reminders each minute and forecasts every six hours. Forecast alerts also run on refresh. Thresholds are rain probability ≥80%, wind ≥40 km/h, low ≤2°C, high ≥38°C or thunderstorm codes. Consult local authorities for official warnings.
 
@@ -209,7 +212,7 @@ The standard tests use synthetic provider fixtures and run without cloud credent
 1. Create an Atlas database user restricted to the application database and allow only the API host's outbound addresses. Configure TLS using the Atlas-provided URI.
 2. Deploy a native Python web service from the repository root. Install CPU PyTorch and torchvision, then `pip install -r ml/requirements.txt`. Provision `model.pt` from a private artifact store or persistent disk and set `MODEL_PATH`. Set `NODE_ENV=production` and a strong `ML_SERVICE_TOKEN` in the Python host’s environment. Run `uvicorn ml.api:app --host 0.0.0.0 --port $PORT` on the hosting platform's private network. Confirm readiness before connecting the API.
 3. Deploy the `backend/` directory as a native Node web service on Render or equivalent. Build with `npm ci --omit=dev` and start with `npm start`. Configure `NODE_ENV=production`, the host-required bind address, `CORS_ORIGINS`, `ML_SERVICE_URL`, `ML_SERVICE_TOKEN`, `JWT_SECRET`, `MONGODB_URI`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENWEATHER_API_KEY` and optional integration variables in the Node host’s environment. Keep secrets out of deployment artifacts. Use HTTPS. Run one always-on instance for the reminder schedule. Sleeping hosts delay notifications.
-4. Create an Android upload key and an ignored `mobile/android/key.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Use an absolute path with forward slashes. Pass only public build values from the mobile build environment. From `mobile/` run `flutter build apk --release --dart-define=API_URL=https://api.example.com` and `flutter build appbundle --release --dart-define=API_URL=https://api.example.com`. Outputs are under `build/app/outputs/`. Without your upload key, release builds are unsigned.
+4. Create an Android upload key and an ignored `mobile/android/key.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Use an absolute path with forward slashes or a path relative to `mobile/android/app/`. Pass only public build values from the mobile build environment. From `mobile/` run `flutter build apk --release --dart-define=API_URL=https://api.example.com` and `flutter build appbundle --release --dart-define=API_URL=https://api.example.com`. Outputs are under `build/app/outputs/`. Release builds require signing. Back up the private keystore and its ignored properties file securely. Verify the universal APK with `apksigner verify --verbose --print-certs build/app/outputs/flutter-apk/app-release.apk`.
 
 5. For Flutter Web run `flutter build web --no-web-resources-cdn --dart-define=API_URL=https://api.example.com`. Serve `build/web` over HTTPS. Add that origin to both Express CORS and the dedicated MapTiler browser key.
 

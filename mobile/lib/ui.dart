@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
 import 'data.dart';
 import 'motion.dart';
@@ -9,10 +10,13 @@ import 'strings.dart';
 export 'motion.dart';
 export 'strings.dart';
 
+Duration motion(BuildContext c, [int ms = 320]) =>
+    Duration(milliseconds: MediaQuery.disableAnimationsOf(c) ? 0 : ms);
+
 const gap = SizedBox(height: 16),
     small = SizedBox(height: 8),
     wide = SizedBox(width: 12);
-const curve = BorderRadius.all(Radius.circular(16));
+const curve = BorderRadius.all(Radius.circular(24));
 Color muted(BuildContext c) => Theme.of(c).colorScheme.onSurfaceVariant;
 Color primary(BuildContext c) => Theme.of(c).colorScheme.primary;
 ThemeData palette(Brightness brightness) {
@@ -21,10 +25,10 @@ ThemeData palette(Brightness brightness) {
       .copyWith(
         primary: night ? const Color(0xff9fe6a9) : forest,
         onPrimary: night ? forest : Colors.white,
-        secondary: fresh,
+        secondary: night ? fresh : const Color(0xff267748),
+        onSecondary: night ? forest : Colors.white,
         surface: night ? const Color(0xff17281f) : Colors.white,
-        onSurface: night ? const Color(0xffeaf5ed) : const Color(0xff1f2923),
-        onSecondary: forest,
+        onSurface: night ? const Color(0xffeaf5ed) : const Color(0xff132c21),
         onSurfaceVariant: night
             ? const Color(0xffb4c8bb)
             : const Color(0xff596c62),
@@ -38,46 +42,64 @@ ThemeData palette(Brightness brightness) {
     fontFamilyFallback: const ['Noto Sans Devanagari'],
   );
   const shape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.all(Radius.circular(12)),
+    borderRadius: BorderRadius.all(Radius.circular(16)),
   );
   final outline = OutlineInputBorder(
     borderRadius: BorderRadius.circular(16),
     borderSide: BorderSide(color: colors.outlineVariant.withValues(alpha: .55)),
   );
-  final bg = night ? const Color(0xff0c1912) : const Color(0xfffaf9f3);
+  final bg = night ? const Color(0xff0c1912) : const Color(0xfff7f8f1);
   return base.copyWith(
     scaffoldBackgroundColor: bg,
-    dividerTheme: DividerThemeData(
-      color: colors.outlineVariant.withValues(alpha: .62),
-      thickness: 1,
-    ),
-    dialogTheme: DialogThemeData(
-      backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(borderRadius: curve),
-    ),
-    iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(
-        disabledForegroundColor: colors.onSurfaceVariant,
-      ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+      },
     ),
     chipTheme: ChipThemeData(
-      selectedColor: colors.primaryContainer,
       shape: const StadiumBorder(),
-      side: BorderSide(color: colors.outlineVariant),
+      side: BorderSide(color: colors.outlineVariant.withValues(alpha: .6)),
+      selectedColor: colors.primaryContainer,
+      backgroundColor: colors.surface,
+      labelStyle: TextStyle(
+        color: colors.onSurface,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: bg,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      shape: const RoundedRectangleBorder(borderRadius: curve),
+      backgroundColor: colors.surface,
+    ),
+    dividerTheme: DividerThemeData(
+      color: colors.outlineVariant.withValues(alpha: .55),
+      thickness: 1,
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: night ? lime : forest,
+      foregroundColor: night ? forest : Colors.white,
+      elevation: 4,
+      shape: const StadiumBorder(),
     ),
     textTheme: base.textTheme.copyWith(
       headlineMedium: base.textTheme.headlineMedium!.copyWith(
         color: colors.onSurface,
         fontSize: 30,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -.55,
-        height: 1.26,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -1.2,
+        height: 1.16,
       ),
       titleLarge: base.textTheme.titleLarge!.copyWith(
         color: colors.onSurface,
-        fontSize: 20,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -.35,
+        fontSize: 21,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -.65,
       ),
       titleMedium: base.textTheme.titleMedium!.copyWith(
         color: colors.onSurface,
@@ -96,9 +118,9 @@ ThemeData palette(Brightness brightness) {
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
-        fontSize: 20,
+        fontSize: 21,
         color: colors.onSurface,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w800,
         letterSpacing: -.6,
       ),
     ),
@@ -107,6 +129,9 @@ ThemeData palette(Brightness brightness) {
       fillColor: colors.surface,
       border: outline,
       enabledBorder: outline,
+      focusedBorder: outline.copyWith(
+        borderSide: BorderSide(width: 1.6, color: colors.primary),
+      ),
       contentPadding: const EdgeInsets.all(17),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -129,7 +154,9 @@ ThemeData palette(Brightness brightness) {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: colors.surface,
       indicatorColor: colors.primaryContainer,
-      height: 72,
+      height: 70,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
       labelTextStyle: WidgetStatePropertyAll(
         TextStyle(
           color: colors.onSurface,
@@ -151,10 +178,18 @@ void tell(BuildContext c, Object message) {
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(
-          message is ApiError || message is String
-              ? c.message('$message')
-              : c.l.generic,
+        content: Row(
+          children: [
+            OutcomeIcon(success: message is String, small: true),
+            wide,
+            Expanded(
+              child: Text(
+                message is ApiError || message is String
+                    ? c.message('$message')
+                    : c.l.generic,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -165,7 +200,10 @@ Future<bool> runAction(BuildContext c, Future<void> Function() job) async {
     await job();
     return true;
   } catch (e) {
-    if (c.mounted) tell(c, e);
+    if (c.mounted) {
+      HapticFeedback.lightImpact();
+      tell(c, e is String ? ApiError(e) : e);
+    }
     return false;
   }
 }
@@ -181,6 +219,8 @@ Future<bool> confirm(
     await showDialog<bool>(
       context: c,
       builder: (d) => AlertDialog(
+        scrollable: true,
+        icon: const Icon(Icons.info_outline_rounded),
         title: Text(title),
         content: Text(detail),
         actions: [
@@ -223,18 +263,25 @@ class Sheet extends StatelessWidget {
     this.onTap,
   });
   @override
-  Widget build(BuildContext c) => Material(
-    color: color ?? Theme.of(c).colorScheme.surface,
-    shape: RoundedRectangleBorder(
+  Widget build(BuildContext c) => DecoratedBox(
+    decoration: BoxDecoration(
       borderRadius: curve,
-      side: BorderSide(
-        color: Theme.of(c).colorScheme.outlineVariant.withValues(alpha: .55),
-      ),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: .045),
+          blurRadius: 22,
+          offset: const Offset(0, 5),
+        ),
+      ],
     ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(padding: EdgeInsets.all(padding), child: child),
+    child: Material(
+      color: color ?? Theme.of(c).colorScheme.surface,
+      borderRadius: curve,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(padding: EdgeInsets.all(padding), child: child),
+      ),
     ),
   );
 }
@@ -277,9 +324,8 @@ class Empty extends StatelessWidget {
   final IconData icon;
   const Empty(this.icon, this.title, this.hint, {super.key});
   @override
-  Widget build(BuildContext c) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 14),
-    child: Row(
+  Widget build(BuildContext c) => Sheet(
+    Row(
       children: [
         Mark(icon),
         wide,
@@ -300,8 +346,8 @@ class Empty extends StatelessWidget {
 class ActionButton extends StatefulWidget {
   final String label;
   final IconData icon;
-  final Future<void> Function()? action;
   final bool outlined;
+  final Future<void> Function()? action;
   const ActionButton(
     this.label,
     this.icon,
@@ -315,20 +361,81 @@ class ActionButton extends StatefulWidget {
 
 class _ButtonState extends State<ActionButton> {
   bool loading = false;
+  Future<void> press() async {
+    if (loading || widget.action == null) return;
+    FocusScope.of(context).unfocus();
+    HapticFeedback.selectionClick();
+    setState(() => loading = true);
+    await runAction(context, widget.action!);
+    if (mounted) setState(() => loading = false);
+  }
+
   @override
-  Widget build(BuildContext c) => SizedBox(
-    width: double.infinity,
-    child: (widget.outlined ? OutlinedButton.icon : FilledButton.icon)(
-      onPressed: loading || widget.action == null
+  Widget build(BuildContext c) {
+    final action = loading || widget.action == null ? null : press;
+    final icon = AnimatedSwitcher(
+      duration: motion(c, 150),
+      child: loading ? const SyncLeaf() : Icon(widget.icon),
+    );
+    final label = Text(widget.label, textAlign: TextAlign.center);
+    return SizedBox(
+      width: double.infinity,
+      child: AnimatedScale(
+        duration: motion(c, 140),
+        scale: loading ? .982 : 1,
+        child: widget.outlined
+            ? OutlinedButton.icon(onPressed: action, icon: icon, label: label)
+            : FilledButton.icon(onPressed: action, icon: icon, label: label),
+      ),
+    );
+  }
+}
+
+class OutcomeIcon extends StatelessWidget {
+  final bool success, small;
+  const OutcomeIcon({required this.success, this.small = false, super.key});
+  @override
+  Widget build(BuildContext c) => TweenAnimationBuilder<double>(
+    duration: motion(c, 420),
+    curve: Curves.easeOutBack,
+    tween: Tween(begin: 0, end: 1),
+    builder: (_, t, child) =>
+        Transform.scale(scale: .65 + .35 * t, child: child),
+    child: Icon(
+      success ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+      size: small ? 22 : 38,
+      color: small
           ? null
-          : () async {
-              setState(() => loading = true);
-              await runAction(c, widget.action!);
-              if (mounted) setState(() => loading = false);
-            },
-      icon: loading ? const SyncLeaf() : Icon(widget.icon),
-      label: Text(widget.label),
+          : success
+          ? primary(c)
+          : const Color(0xffcb863c),
     ),
+  );
+}
+
+class Stat extends StatelessWidget {
+  const Stat(this.value, this.label, {super.key});
+  final int value;
+  final String label;
+  @override
+  Widget build(BuildContext c) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      TweenAnimationBuilder<int>(
+        tween: IntTween(begin: 0, end: value),
+        duration: motion(c, 580),
+        curve: Curves.easeOutCubic,
+        builder: (_, v, _) => Text(
+          '$v',
+          style: Theme.of(c).textTheme.headlineMedium!
+              .copyWith(color: primary(c)),
+        ),
+      ),
+      Text(
+        label,
+        style: Theme.of(c).textTheme.labelMedium!.copyWith(color: muted(c)),
+      ),
+    ],
   );
 }
 
@@ -350,8 +457,8 @@ class FarmArt extends StatelessWidget {
                 gradient: LinearGradient(
                   colors: [
                     Color(0xee093a29),
-                    Color(0xbd124131),
-                    Color(0x3913412a),
+                    Color(0xbb124131),
+                    Color(0x3813412a),
                   ],
                   stops: [0, .48, 1],
                 ),

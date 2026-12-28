@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:provider/provider.dart';
@@ -10,19 +11,20 @@ import 'farms.dart';
 import 'assistant.dart';
 import 'settings.dart';
 import 'calendar.dart';
-import 'field.dart';
 import 'farm_map.dart';
 import 'insights.dart';
 import 'markets.dart';
 
 class Dashboard extends StatefulWidget {
-  const Dashboard({super.key});
+  final int initialTab;
+  const Dashboard({super.key, this.initialTab = 0});
   @override
-  State<Dashboard> createState() => _DashboardState();
+  State<Dashboard> createState() => DashboardState();
 }
 
-class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
-  int index = 0;
+class DashboardState extends State<Dashboard> with WidgetsBindingObserver {
+  late int index = widget.initialTab;
+  late final visited = <int>{index};
   @override
   void initState() {
     super.initState();
@@ -40,104 +42,141 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  void tab(int value) => setState(() => index = value);
+  void tab(int value) {
+    if (index == value) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+    setState(() {
+      index = value;
+      visited.add(value);
+    });
+  }
+
   @override
   Widget build(BuildContext c) {
     final state = c.watch<FarmState>();
     if (state.user == null) return const SizedBox.shrink();
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            if (state.offline ||
-                state.pending.isNotEmpty ||
-                state.conflicts.isNotEmpty)
-              Material(
-                color: Theme.of(c).colorScheme.primaryContainer,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(
-                    state.offline ? Icons.cloud_off_outlined : Icons.sync,
+    final pages = [
+      Home(tab),
+      Scanner(onHistory: () => tab(2)),
+      History(onDetect: () => tab(1)),
+      const AnalyticsPage(embedded: true),
+      const Settings(),
+    ];
+    return PopScope(
+      canPop: index == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && index != 0) tab(0);
+      },
+      child: Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              if (state.offline ||
+                  state.pending.isNotEmpty ||
+                  state.conflicts.isNotEmpty)
+                Material(
+                  color: Theme.of(c).colorScheme.primaryContainer,
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(
+                      state.offline ? Icons.cloud_off_outlined : Icons.sync,
+                    ),
+                    title: Text(
+                      state.conflicts.isNotEmpty
+                          ? c.l.conflict
+                          : state.offline
+                          ? c.l.offline
+                          : c.l.pending(state.pending.length),
+                    ),
+                    trailing: TextButton(
+                      onPressed: state.busy
+                          ? null
+                          : state.conflicts.isNotEmpty
+                          ? () => open(c, const CropCalendar())
+                          : state.sync,
+                      child: Text(c.l.retry),
+                    ),
                   ),
-                  title: Text(
-                    state.conflicts.isNotEmpty
-                        ? c.l.conflict
-                        : state.offline
-                        ? c.l.offline
-                        : c.l.pending(state.pending.length),
+                ),
+              if (state.saving || (state.busy && state.farms.isNotEmpty))
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const SyncLeaf(),
+                      wide,
+                      Flexible(child: Text(c.l.syncing)),
+                    ],
                   ),
-                  trailing: TextButton(
-                    onPressed: state.busy
-                        ? null
-                        : state.conflicts.isNotEmpty
-                        ? () => open(c, const CropCalendar())
-                        : state.sync,
-                    child: Text(c.l.retry),
+                ),
+              Expanded(
+                child: Frame(
+                  IndexedStack(
+                    index: index,
+                    sizing: StackFit.expand,
+                    children: [
+                      for (int i = 0; i < pages.length; i++)
+                        TickerMode(
+                          enabled: index == i,
+                          child: ExcludeFocus(
+                            excluding: index != i,
+                            child: AnimatedSlide(
+                              offset: index == i
+                                  ? Offset.zero
+                                  : const Offset(0, .025),
+                              curve: Curves.easeOut,
+                              duration: motion(c, 240),
+                              child: AnimatedOpacity(
+                                opacity: index == i ? 1 : 0,
+                                duration: motion(c, 200),
+                                child: visited.contains(i)
+                                    ? pages[i]
+                                    : const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
-            if (state.saving || (state.busy && state.farms.isNotEmpty))
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const SyncLeaf(),
-                    wide,
-                    Flexible(child: Text(c.l.syncing)),
-                  ],
-                ),
-              ),
-            Expanded(
-              child: Frame(
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 230),
-                  child: KeyedSubtree(
-                    key: ValueKey(index),
-                    child: [
-                      Home(tab),
-                      const Farms(),
-                      const Scanner(),
-                      const Assistant(),
-                      const Settings(),
-                    ][index],
-                  ),
-                ),
-              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: index,
+          onDestinationSelected: tab,
+          destinations: [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home_rounded),
+              label: c.l.home,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.center_focus_weak_rounded),
+              selectedIcon: const Icon(Icons.center_focus_strong_rounded),
+              label: c.l.detect,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.history_rounded),
+              selectedIcon: const Icon(Icons.history_rounded),
+              label: c.l.history,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.insights_outlined),
+              selectedIcon: const Icon(Icons.insights_rounded),
+              label: c.l.insights,
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: c.l.profile,
             ),
           ],
         ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: index,
-        onDestinationSelected: tab,
-        destinations: [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: c.l.home,
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.grass_outlined),
-            label: c.l.farms,
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.document_scanner_outlined),
-            selectedIcon: Icon(Icons.document_scanner_rounded),
-            label: c.l.scan,
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.auto_awesome_outlined),
-            selectedIcon: Icon(Icons.auto_awesome),
-            label: c.l.ask,
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: c.l.profile,
-          ),
-        ],
       ),
     );
   }
@@ -150,6 +189,30 @@ class Home extends StatelessWidget {
   Widget build(BuildContext c) {
     final s = c.watch<FarmState>();
     final theme = Theme.of(c);
+    void farms() => open(
+      c,
+      Scaffold(
+        appBar: AppBar(title: Text(c.l.farms)),
+        body: const SafeArea(child: Frame(Farms())),
+      ),
+    );
+    void ask() => open(
+      c,
+      Scaffold(
+        appBar: AppBar(title: Text(c.l.ask)),
+        body: const SafeArea(child: Frame(Assistant())),
+      ),
+    );
+    final healthy = s.scans
+        .where((a) => a['label']?.endsWith('healthy') == true)
+        .length;
+    final last = s.scans.firstOrNull;
+    final recentCrops = <String, Json>{};
+    for (final scan in s.scans) {
+      final String? crop = scan['label'] == null ? null : cropOf(scan['label']);
+      if (crop != null) recentCrops.putIfAbsent(crop, () => scan);
+      if (recentCrops.length == 3) break;
+    }
     final name = (s.user?['name'] as String? ?? '').trim().split(' ').first;
     final hour = DateTime.now().hour;
     final greeting = hour < 12
@@ -179,7 +242,7 @@ class Home extends StatelessWidget {
       onRefresh: s.sync,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 36),
         children: [
           Row(
             children: [
@@ -191,12 +254,14 @@ class Home extends StatelessWidget {
                       children: [
                         const AgroMark(size: 28),
                         const SizedBox(width: 5),
-                        Text(
-                          'AgroSense AI',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: primary(c),
-                            letterSpacing: .35,
+                        Flexible(
+                          child: Text(
+                            'AgroSense AI',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: primary(c),
+                              letterSpacing: .35,
+                            ),
                           ),
                         ),
                       ],
@@ -216,7 +281,9 @@ class Home extends StatelessWidget {
                 onPressed: () => open(c, const Inbox()),
                 icon: Badge(
                   isLabelVisible: s.unread > 0,
-                  backgroundColor: fresh,
+                  label: Text(s.unread.toString()),
+                  backgroundColor: lime,
+                  textColor: forest,
                   child: const Icon(Icons.notifications_none_rounded),
                 ),
               ),
@@ -226,71 +293,128 @@ class Home extends StatelessWidget {
           if (s.busy && farm == null && s.scans.isEmpty)
             const DashboardSkeleton()
           else ...[
-            WeatherCard(() => tab(1)),
+            Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 34),
+                  child: WeatherCard(farms),
+                ),
+                Positioned(
+                  bottom: 4,
+                  right: 14,
+                  child: FloatingActionButton.extended(
+                    elevation: 2,
+                    backgroundColor: lime,
+                    foregroundColor: const Color(0xff102f1b),
+                    onPressed: () => tab(1),
+                    icon: const Icon(Icons.document_scanner_rounded),
+                    label: Text(
+                      c.l.startScan,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ],
+            ),
             gap,
-            FilledButton.icon(
-              onPressed: () => tab(2),
-              icon: Icon(
-                Icons.document_scanner_outlined,
-                color: s.dark ? forest : lime,
+            Sheet(
+              Row(
+                children: [
+                  Expanded(child: Stat(s.scans.length, c.l.scanCount)),
+                  const SizedBox(height: 34, child: VerticalDivider(width: 25)),
+                  Expanded(child: Stat(healthy, c.l.healthyCount)),
+                  const SizedBox(height: 34, child: VerticalDivider(width: 25)),
+                  Expanded(child: Stat(reminders.length, c.l.reminder)),
+                ],
               ),
-              label: Text(c.l.startScan),
+              onTap: () => tab(3),
             ),
-            small,
-            Row(
-              children: [
-                Expanded(
-                  child: _Shortcut(
-                    Icons.auto_awesome_outlined,
-                    c.l.ask,
-                    () => tab(3),
-                  ),
+            Section(c.l.shortcuts),
+            LayoutBuilder(
+              builder: (c, box) {
+                final width = (box.maxWidth - 10) / 2;
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final (icon, title, action)
+                        in <(IconData, String, VoidCallback)>[
+                          (Icons.grass_rounded, c.l.farms, farms),
+                          (Icons.auto_awesome_rounded, c.l.ask, ask),
+                          (
+                            Icons.calendar_month_rounded,
+                            c.l.calendar,
+                            () => open(c, const CropCalendar()),
+                          ),
+                          (
+                            Icons.menu_book_rounded,
+                            c.l.guide,
+                            () => open(c, const Guide()),
+                          ),
+                        ])
+                      SizedBox(
+                        width: width,
+                        child: _Shortcut(icon, title, action),
+                      ),
+                  ],
+                );
+              },
+            ),
+            Section(
+              c.l.recentScans,
+              action: c.l.scanHistory,
+              onTap: () => tab(2),
+            ),
+            if (s.scans.isEmpty)
+              Empty(Icons.eco_outlined, c.l.emptyChecks, c.l.emptyChecksHint)
+            else ...[
+              if (recentCrops.isNotEmpty)
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final e in recentCrops.entries)
+                      ActionChip(
+                        avatar: Icon(
+                          Icons.spa_outlined,
+                          color: primary(c),
+                          size: 17,
+                        ),
+                        label: Text(c.crop(e.key)),
+                        onPressed: () => open(c, ResultPage(e.value)),
+                      ),
+                  ],
                 ),
-                Expanded(
-                  child: _Shortcut(
-                    Icons.menu_book_outlined,
-                    c.l.guide,
-                    () => open(c, const Guide()),
+              for (final row in s.scans.take(3)) ScanRow(row),
+            ],
+            Section(c.l.tip),
+            Sheet(
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.lightbulb_outline_rounded, color: primary(c)),
+                  wide,
+                  Expanded(
+                    child: Text(
+                      last == null
+                          ? c.l.photoTips
+                          : last['label'] == null
+                          ? guidance(c, last)
+                          : last['label'].endsWith('healthy')
+                          ? c.l.healthyNote
+                          : c.l.noticeScanBody,
+                    ),
                   ),
-                ),
-              ],
+                  if (last != null)
+                    const Icon(Icons.arrow_outward_rounded, size: 18),
+                ],
+              ),
+              color: theme.colorScheme.primaryContainer,
+              onTap: last == null ? null : () => open(c, ResultPage(last)),
             ),
-            Wrap(
-              spacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final (icon, title, page) in <(IconData, String, Widget)>[
-                  (
-                    Icons.calendar_month_outlined,
-                    c.l.calendar,
-                    const CropCalendar(),
-                  ),
-                  (Icons.query_stats, c.l.analytics, const AnalyticsPage()),
-                  (Icons.map_outlined, c.l.farmMap, const FarmMap()),
-                  (
-                    Icons.water_drop_outlined,
-                    c.l.irrigation,
-                    const IrrigationPage(),
-                  ),
-                  (
-                    Icons.storefront_outlined,
-                    c.l.marketTitle,
-                    const MarketsPage(),
-                  ),
-                ])
-                  ActionChip(
-                    avatar: Icon(icon, size: 18, color: primary(c)),
-                    label: Text(title),
-                    onPressed: () => open(c, page),
-                  ),
-              ],
-            ),
-            small,
-            const Divider(height: 1),
             Section(
               c.l.overview,
               action: farm == null ? c.l.addFarm : c.l.manage,
-              onTap: () => tab(1),
+              onTap: farms,
             ),
             if (farm == null)
               Empty(Icons.grass, c.l.firstField, c.l.firstHint)
@@ -348,7 +472,7 @@ class Home extends StatelessWidget {
                     ],
                   ],
                 ),
-                onTap: () => tab(1),
+                onTap: farms,
               ),
             if (farm != null) ...[
               small,
@@ -407,15 +531,28 @@ class Home extends StatelessWidget {
                 onTap: () => open(c, const Inbox()),
               ),
             ],
-            Section(
-              c.l.recentScans,
-              action: c.l.history,
-              onTap: () => open(c, const History()),
-            ),
-            if (s.scans.isEmpty)
-              Empty(Icons.eco_outlined, c.l.emptyChecks, c.l.emptyChecksHint),
-            for (final row in s.scans.take(3)) ScanRow(row),
             gap,
+            Wrap(
+              spacing: 8,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.map_outlined),
+                  label: Text(c.l.farmMap),
+                  onPressed: () => open(c, const FarmMap()),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.water_drop_outlined),
+                  label: Text(c.l.irrigation),
+                  onPressed: () => open(c, const IrrigationPage()),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.storefront_outlined),
+                  label: Text(c.l.marketTitle),
+                  onPressed: () => open(c, const MarketsPage()),
+                ),
+              ],
+            ),
+            small,
             const MarketSummary(),
             if (s.lastSync != null) ...[
               small,
@@ -441,9 +578,24 @@ class _Shortcut extends StatelessWidget {
   final VoidCallback action;
   const _Shortcut(this.icon, this.label, this.action);
   @override
-  Widget build(BuildContext c) => TextButton.icon(
-    onPressed: action,
-    icon: Icon(icon, size: 20),
-    label: Text(label, textAlign: TextAlign.center),
+  Widget build(BuildContext c) => Sheet(
+    ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Row(
+        children: [
+          Mark(icon, size: 36),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: Theme.of(c).textTheme.labelLarge!
+                  .copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    ),
+    padding: 12,
+    onTap: action,
   );
 }

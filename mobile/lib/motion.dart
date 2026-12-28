@@ -362,8 +362,14 @@ class DashboardSkeleton extends StatelessWidget {
         height: height,
         margin: const EdgeInsets.only(bottom: 16),
         decoration: BoxDecoration(
-          color: Theme.of(c).colorScheme.onSurface
-              .withValues(alpha: .07 + .025 * math.sin(2 * math.pi * t)),
+          gradient: LinearGradient(
+            begin: Alignment(-3 + 5 * t, -.3),
+            end: Alignment(-2 + 5 * t, .3),
+            colors: [
+              for (final a in [.055, .125, .055])
+                Theme.of(c).colorScheme.onSurface.withValues(alpha: a),
+            ],
+          ),
           borderRadius: BorderRadius.circular(12),
         ),
       ),

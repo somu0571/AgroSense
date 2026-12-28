@@ -4,8 +4,6 @@ import 'package:provider/provider.dart';
 import 'data.dart';
 import 'ui.dart';
 
-Duration motion(BuildContext c, [int ms = 320]) =>
-    Duration(milliseconds: MediaQuery.disableAnimationsOf(c) ? 0 : ms);
 String dayKey(DateTime date) =>
     date.toLocal().toIso8601String().split('T').first;
 DateTime local(String value) => DateTime.parse(value).toLocal();

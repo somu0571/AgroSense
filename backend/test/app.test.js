@@ -1,5 +1,8 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { OAuth2Client } from "google-auth-library";
+import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import request from "supertest";
 import mongoose from "mongoose";
@@ -77,6 +80,85 @@ test("signup, validation, verified Google identity and login", async () => {
     .send({ language: "Bengali", name: "Ava", onboarded: true })
     .expect(200);
   await bearer(api.patch("/me")).send({ password: "invalid" }).expect(400);
+});
+test("Google config exposes only the audience and rejects invalid or conflicting identities", async () => {
+  const previous = process.env.GOOGLE_WEB_CLIENT_ID;
+  try {
+    const app = request(createApp());
+    delete process.env.GOOGLE_WEB_CLIENT_ID;
+    await app.get("/auth/config").expect(200, { googleWebClientId: null });
+    await app.post("/auth/google").send({ idToken: "bad" }).expect(503);
+    const audience = "test.apps.googleusercontent.com";
+    process.env.GOOGLE_WEB_CLIENT_ID = audience;
+    await app.get("/auth/config").expect(200, { googleWebClientId: audience });
+    const attempt = (claims) =>
+      request(createApp({ google: async () => claims }))
+        .post("/auth/google")
+        .send({ idToken: "stub" });
+    const claims = {
+      sub: "another",
+      email: account.email,
+      email_verified: true,
+    };
+    await attempt({ ...claims, email_verified: "false" }).expect(401);
+    await attempt({ ...claims, sub: "" }).expect(401);
+    await attempt(claims).expect(409);
+    const again = await api
+      .post("/auth/google")
+      .send({ idToken: "stub" })
+      .expect(200);
+    const me = await bearer(api.get("/me"), other).expect(200);
+    assert.equal(again.body.user._id, me.body._id);
+    await bearer(api.post("/logout"), again.body.token).expect(204);
+    await bearer(api.get("/me"), again.body.token).expect(401);
+    assert.equal(await User.countDocuments(), 2);
+  } finally {
+    if (previous === undefined) delete process.env.GOOGLE_WEB_CLIENT_ID;
+    else process.env.GOOGLE_WEB_CLIENT_ID = previous;
+  }
+});
+test("Google verifier checks signature, audience, issuer and expiry with local test certificates", async (t) => {
+  const previous = process.env.GOOGLE_WEB_CLIENT_ID;
+  const audience = "test.apps.googleusercontent.com";
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+  });
+  // Replace only the certificate download. The library still verifies the complete ID token.
+  t.mock.method(
+    OAuth2Client.prototype,
+    "getFederatedSignonCertsAsync",
+    async () => ({
+      certs: { local: publicKey.export({ type: "spki", format: "pem" }) },
+    }),
+  );
+  const app = request(createApp());
+  const login = (options = {}) => {
+    const idToken = jwt.sign(
+      { sub: "second", email: "two@example.com", email_verified: true },
+      privateKey,
+      {
+        algorithm: "RS256",
+        keyid: "local",
+        issuer: "accounts.google.com",
+        audience,
+        expiresIn: 600,
+        ...options,
+      },
+    );
+    return app.post("/auth/google").send({ idToken });
+  };
+  try {
+    process.env.GOOGLE_WEB_CLIENT_ID = audience;
+    await login().expect(200);
+    await login({ audience: "other.apps.googleusercontent.com" }).expect(401);
+    await login({ issuer: "example.org" }).expect(401);
+    await login({ keyid: "unknown" }).expect(401);
+    await login({ expiresIn: -900 }).expect(401);
+    await app.post("/auth/google").send({ idToken: "malformed" }).expect(401);
+  } finally {
+    if (previous === undefined) delete process.env.GOOGLE_WEB_CLIENT_ID;
+    else process.env.GOOGLE_WEB_CLIENT_ID = previous;
+  }
 });
 test("farm ownership, crops, idempotent journaling and reminders", async () => {
   farm = (

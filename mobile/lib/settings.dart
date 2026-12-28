@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import 'auth.dart';
 import 'data.dart';
 import 'scan.dart';
+import 'calendar.dart';
+import 'weather.dart';
 import 'ui.dart';
 
 class Settings extends StatelessWidget {
@@ -48,14 +50,13 @@ class Settings extends StatelessWidget {
       children: [
         Text(c.l.yourProfile, style: style.headlineMedium),
         gap,
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
+        Sheet(
+          Row(
             children: [
               CircleAvatar(
                 radius: 27,
-                backgroundColor: forest,
-                foregroundColor: lime,
+                backgroundColor: lime,
+                foregroundColor: forest,
                 child: Text(
                   (u['name'] as String)
                           .trim()
@@ -74,18 +75,26 @@ class Settings extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(u['name'], style: style.titleLarge),
-                    Text(u['email'], style: TextStyle(color: muted(c))),
+                    Text(
+                      u['name'],
+                      style: style.titleLarge!.copyWith(color: Colors.white),
+                    ),
+                    Text(
+                      u['email'],
+                      style: const TextStyle(color: Colors.white70),
+                    ),
                   ],
                 ),
               ),
               IconButton(
+                color: Colors.white,
                 tooltip: c.l.editName,
                 onPressed: s.saving ? null : () => rename(c, s),
                 icon: const Icon(Icons.edit_outlined),
               ),
             ],
           ),
+          color: forest,
         ),
         Section(c.l.preferences),
         Sheet(
@@ -158,6 +167,19 @@ class Settings extends StatelessWidget {
           ),
         ),
         Section(c.l.accountDetails),
+        Row(
+          children: [
+            const Icon(Icons.dns_outlined, size: 18),
+            wide,
+            Expanded(
+              child: Text(
+                Uri.parse(s.api.endpoint).authority,
+                style: TextStyle(color: muted(c)),
+              ),
+            ),
+          ],
+        ),
+        gap,
         ActionButton(c.l.signOut, Icons.logout, () async {
           if (s.pending.isNotEmpty &&
               !await confirm(
@@ -198,6 +220,29 @@ class Inbox extends StatefulWidget {
 }
 
 class _InboxState extends State<Inbox> {
+  bool? read;
+  VoidCallback? destinationFor(FarmState s, Json notice) {
+    switch (notice['kind']) {
+      case 'scan':
+        final scan = s.scans
+            .where((a) => a['_id'] != null && a['_id'] == notice['key'])
+            .firstOrNull;
+        return () =>
+            open(context, scan == null ? const History() : ResultPage(scan));
+      case 'reminder':
+        return () => open(context, const CropCalendar());
+      case 'weather':
+        final id = (notice['key'] as String?)?.split('-').elementAtOrNull(1);
+        if (!s.farms.any((f) => f['_id'] == id) || id == null) return null;
+        return () async {
+          await s.select(id);
+          if (mounted) open(context, const WeatherPage());
+        };
+      default:
+        return null;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -209,6 +254,9 @@ class _InboxState extends State<Inbox> {
   @override
   Widget build(BuildContext c) {
     final s = c.watch<FarmState>();
+    final notices = s.notices
+        .where((n) => read == null || n['read'] == read)
+        .toList();
     return Scaffold(
       appBar: AppBar(
         title: Text(c.l.notifications),
@@ -226,21 +274,38 @@ class _InboxState extends State<Inbox> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(20),
             children: [
-              if (s.notices.isEmpty)
-                Empty(Icons.inbox_outlined, c.l.caughtUp, c.l.emptyInbox),
-              for (final notice in s.notices)
-                InkWell(
-                  onTap: notice['kind'] == 'scan'
-                      ? () => open(c, const History())
-                      : null,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(color: Theme.of(c).dividerColor),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final status in [null, false, true])
+                    ChoiceChip(
+                      selected: read == status,
+                      showCheckmark: false,
+                      label: Text(
+                        status == null
+                            ? c.l.allChecks
+                            : status
+                            ? c.l.allRead
+                            : '${c.l.newAlerts} · ${s.unread}',
                       ),
+                      onSelected: (_) => setState(() => read = status),
                     ),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Row(
+                ],
+              ),
+              gap,
+              if (s.busy && s.notices.isEmpty)
+                const DashboardSkeleton()
+              else if (notices.isEmpty)
+                Empty(
+                  Icons.inbox_outlined,
+                  c.l.caughtUp,
+                  s.notices.isEmpty ? c.l.emptyInbox : c.l.inboxEmpty,
+                ),
+              for (final notice in notices)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Sheet(
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Badge(
@@ -273,6 +338,10 @@ class _InboxState extends State<Inbox> {
                         ),
                       ],
                     ),
+                    color: notice['read'] == false
+                        ? Theme.of(c).colorScheme.primaryContainer
+                        : null,
+                    onTap: destinationFor(s, notice),
                   ),
                 ),
             ],

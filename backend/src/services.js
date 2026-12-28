@@ -178,6 +178,9 @@ async function upload(file, folder = "disease-diagnosis") {
       .upload_stream(
         {
           folder: "agrosense/" + folder,
+          ...(env.CLOUDINARY_UPLOAD_PRESET && {
+            upload_preset: env.CLOUDINARY_UPLOAD_PRESET,
+          }),
           type: "authenticated",
           resource_type: "image",
           allowed_formats: ["jpg", "png", "webp"],
@@ -226,13 +229,14 @@ export const services = {
       fail(503, "Image storage unavailable.");
   },
   google: async (idToken) => {
-    if (!env.GOOGLE_WEB_CLIENT_ID)
+    const audience = env.GOOGLE_WEB_CLIENT_ID?.trim();
+    if (!audience)
       fail(503, "Google sign-in is not configured.");
     try {
       return (
         await new OAuth2Client().verifyIdToken({
           idToken,
-          audience: env.GOOGLE_WEB_CLIENT_ID,
+          audience,
         })
       ).getPayload();
     } catch {

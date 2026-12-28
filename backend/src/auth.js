@@ -63,6 +63,11 @@ export async function authenticate(req, res, next) {
 export function authRouter(services) {
   const router = Router();
   router.use(limit(40, 15));
+  router.get("/config", (_, res) => {
+    res.set("Cache-Control", "no-store").json({
+      googleWebClientId: process.env.GOOGLE_WEB_CLIENT_ID?.trim() || null,
+    });
+  });
   router.post("/signup", async (req, res) => {
     const input = credentials.parse(req.body);
     const user = await User.create({
@@ -87,16 +92,26 @@ export function authRouter(services) {
       email: address,
       email_verified,
     } = await services.google(str(8000).parse(req.body?.idToken));
-    if (!email_verified || !sub) fail(401, "Verify your Google account first.");
-    const verified = email.parse(address);
+    const verified = email.safeParse(address);
+    if (
+      email_verified !== true ||
+      typeof sub !== "string" ||
+      !sub.trim() ||
+      !verified.success
+    )
+      fail(401, "Verify your Google account first.");
     let user = await User.findOne({ googleId: sub });
-    const fresh = !user;
-    if (!user) {
-      if (await User.exists({ email: verified }))
-        fail(409, "Please use your existing password to sign in.");
-      user = await User.create({ email: verified, googleId: sub });
+    if (user) return issue(res, user);
+    // Unique indexes arbitrate concurrent first sign-ins. Never link by email alone.
+    try {
+      user = await User.create({ email: verified.data, googleId: sub });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      user = await User.findOne({ googleId: sub });
+      if (!user) fail(409, "Please use your existing password to sign in.");
+      return issue(res, user);
     }
-    await issue(res, user, fresh);
+    return issue(res, user, true);
   });
   router.post("/forgot", limit(6, 15), async (req, res) => {
     const address = email.parse(req.body?.email);

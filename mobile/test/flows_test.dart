@@ -108,6 +108,38 @@ Future<void> capture(WidgetTester t, String name) async {
   });
 }
 
+Future<void> loadPreviewFonts() async {
+  final hindi = FontLoader('Noto Sans Devanagari')
+    ..addFont(rootBundle.load('assets/NotoSansDevanagari.ttf'));
+  await hindi.load();
+  if (kIsWeb || !Platform.environment.containsKey('AGROSENSE_PREVIEW')) {
+    return;
+  }
+  final sdk = Platform.environment['FLUTTER_ROOT']!;
+  for (final (name, files) in [
+    (
+      'Roboto',
+      [
+        'roboto-regular.ttf',
+        'roboto-medium.ttf',
+        'roboto-bold.ttf',
+        'roboto-black.ttf',
+      ],
+    ),
+    ('MaterialIcons', ['materialicons-regular.otf']),
+  ]) {
+    final loader = FontLoader(name);
+    for (final file in files) {
+      loader.addFont(
+        File('$sdk/bin/cache/artifacts/material_fonts/$file')
+            .readAsBytes()
+            .then((b) => ByteData.sublistView(b)),
+      );
+    }
+    await loader.load();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
@@ -125,41 +157,12 @@ void main() {
       expect(apiUrl, kIsWeb ? 'http://localhost:3000' : 'http://10.0.2.2:3000');
     },
   );
-  setUpAll(() async {
-    final hindi = FontLoader('Noto Sans Devanagari')
-      ..addFont(rootBundle.load('assets/NotoSansDevanagari.ttf'));
-    await hindi.load();
-    if (kIsWeb || !Platform.environment.containsKey('AGROSENSE_PREVIEW')) {
-      return;
-    }
-    final sdk = Platform.environment['FLUTTER_ROOT']!;
-    for (final (name, files) in [
-      (
-        'Roboto',
-        [
-          'roboto-regular.ttf',
-          'roboto-medium.ttf',
-          'roboto-bold.ttf',
-          'roboto-black.ttf',
-        ],
-      ),
-      ('MaterialIcons', ['materialicons-regular.otf']),
-    ]) {
-      final loader = FontLoader(name);
-      for (final file in files) {
-        loader.addFont(
-          File('$sdk/bin/cache/artifacts/material_fonts/$file')
-              .readAsBytes()
-              .then((b) => ByteData.sublistView(b)),
-        );
-      }
-      await loader.load();
-    }
-  });
+  setUpAll(loadPreviewFonts);
   testWidgets('sign up and complete optional onboarding', (t) async {
     final state = TestState();
     await start(t, state);
     await capture(t, 'login');
+    await t.ensureVisible(find.text('New to AgroSense? Create account'));
     await t.tap(find.text('New to AgroSense? Create account'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).first, 'user@example.org');
@@ -198,7 +201,9 @@ void main() {
     expect(find.text('Early blight'), findsNothing);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    await t.tap(find.byType(NavigationDestination).at(3));
+    await t.tap(find.text('Home'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ask AI'));
     await t.pumpAndSettle();
     await capture(t, 'assistant');
     await t.enterText(find.byType(TextField), 'How often should I water?');
@@ -215,6 +220,8 @@ void main() {
     await t.tap(find.text('Farms'));
     await t.pumpAndSettle();
     expect(find.text('North field'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
     await t.tap(find.text('Profile'));
     await t.pumpAndSettle();
     expect(find.text('Dark mode'), findsOneWidget);
@@ -462,17 +469,24 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('अगेती झुलसा'), findsOneWidget);
       await back();
-      await tap(find.byType(NavigationDestination).at(1));
+      await tap(find.text('खेत'));
       await tap(find.text('टमाटर'));
       expect(find.text('फ़सल का विवरण'), findsOneWidget);
       await tap(find.text('रद्द करें'));
       await tap(find.text('खेत बदलें'));
       expect(find.text('खेत का नाम'), findsOneWidget);
       await back();
-      await tap(find.byType(NavigationDestination).at(2));
+      await back();
+      await tap(find.byType(NavigationDestination).at(1));
       expect(find.text('तस्वीर लें'), findsOneWidget);
+      await tap(find.byType(NavigationDestination).at(2));
+      expect(find.text('जाँच का इतिहास'), findsOneWidget);
       await tap(find.byType(NavigationDestination).at(3));
+      expect(find.text('फ़सल के अनुसार जाँच'), findsOneWidget);
+      await tap(find.byType(NavigationDestination).first);
+      await tap(find.text('पूछें'));
       expect(find.text('AgroSense से पूछें'), findsOneWidget);
+      await back();
       await tap(find.byType(NavigationDestination).at(4));
       expect(find.text('डार्क मोड'), findsOneWidget);
       await tap(find.text('हिन्दी').hitTestable());

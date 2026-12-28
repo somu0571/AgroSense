@@ -23,29 +23,72 @@ class AgroSense extends StatefulWidget {
   State<AgroSense> createState() => _AgroSenseState();
 }
 
-class _AgroSenseState extends State<AgroSense> {
+class _AgroSenseState extends State<AgroSense> with WidgetsBindingObserver {
+  final dashboard = GlobalKey<DashboardState>();
+  int startTab = 0;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    startTab =
+        destination(
+          Uri.tryParse(
+            WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+          ),
+        ) ??
+        0;
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation route) async {
+    final target = destination(route.uri);
+    if (target == null) return false;
+    final home = dashboard.currentState;
+    if (home != null) {
+      Navigator.of(home.context).popUntil((route) => route.isFirst);
+      home.tab(target);
+    } else {
+      setState(() => startTab = target);
+    }
+    return true;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   bool splash = true;
   @override
   Widget build(BuildContext c) {
-    final state = c.watch<FarmState>();
-    final stage = state.user == null
-        ? 'auth'
-        : state.user!['onboarded'] == true
-        ? 'home'
-        : 'setup';
+    final (stage, language, dark, loading) = c
+        .select<FarmState, (String, String, bool, bool)>(
+          (s) => (
+            s.user == null
+                ? 'auth'
+                : s.user!['onboarded'] == true
+                ? 'home'
+                : 'setup',
+            s.language,
+            s.dark,
+            s.loading,
+          ),
+        );
     return MaterialApp(
       key: ValueKey(stage),
+      initialRoute: '/',
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
-      locale: Locale(state.language == 'Hindi' ? 'hi' : 'en'),
+      locale: Locale(language == 'Hindi' ? 'hi' : 'en'),
       title: 'AgroSense AI',
       debugShowCheckedModeBanner: false,
       theme: palette(Brightness.light),
       darkTheme: palette(Brightness.dark),
-      themeMode: state.dark ? ThemeMode.dark : ThemeMode.light,
+      themeMode: dark ? ThemeMode.dark : ThemeMode.light,
       home: AnimatedSwitcher(
         duration: const Duration(milliseconds: 230),
-        child: splash || state.loading
+        child: splash || loading
             ? AgroSplash(
                 onDone: () {
                   if (mounted && splash) setState(() => splash = false);
@@ -54,9 +97,26 @@ class _AgroSenseState extends State<AgroSense> {
             : switch (stage) {
                 'auth' => const AuthPage(),
                 'setup' => const Welcome(),
-                _ => const Dashboard(),
+                _ => Dashboard(key: dashboard, initialTab: startTab),
               },
       ),
     );
   }
+}
+
+int? destination(Uri? link) {
+  if (link == null ||
+      link.scheme != 'agrosense' ||
+      link.host != 'app' ||
+      link.pathSegments.length != 1) {
+    return null;
+  }
+  return switch (link.pathSegments.single) {
+    'home' => 0,
+    'detect' => 1,
+    'history' => 2,
+    'insights' => 3,
+    'profile' => 4,
+    _ => null,
+  };
 }

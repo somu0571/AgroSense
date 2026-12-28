@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -17,7 +18,31 @@ class _AuthPageState extends State<AuthPage> {
       password = TextEditingController(),
       code = TextEditingController();
   AuthMode mode = AuthMode.login;
-  bool hidden = true;
+  bool hidden = true, working = false;
+  Future<void> authenticate(Future<void> Function() operation) async {
+    if (working) return;
+    setState(() => working = true);
+    try {
+      await operation();
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
+  Future<void> serverSettings() async {
+    final state = context.read<FarmState>();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ServerSettings(state),
+    );
+    if (saved == true && mounted) {
+      password.clear();
+      code.clear();
+      email.clear();
+      tell(context, context.l.serverSaved);
+    }
+  }
+
   @override
   void dispose() {
     email.dispose();
@@ -82,21 +107,34 @@ class _AuthPageState extends State<AuthPage> {
       body: SafeArea(
         child: Frame(
           ListView(
-            padding: const EdgeInsets.all(22),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 26),
             children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  icon: const Icon(Icons.translate, size: 18),
-                  label: Text(c.hindi ? 'English' : 'हिन्दी'),
-                  onPressed: () => runAction(
-                    c,
-                    () => state.chooseLanguage(c.hindi ? 'English' : 'Hindi'),
+              Row(
+                children: [
+                  if (serverSelectable)
+                    IconButton(
+                      tooltip: c.l.selectServer,
+                      icon: const Icon(Icons.tune_rounded),
+                      onPressed: working ? null : serverSettings,
+                    ),
+                  const Spacer(),
+                  TextButton.icon(
+                    icon: const Icon(Icons.translate, size: 18),
+                    label: Text(c.hindi ? 'English' : 'हिन्दी'),
+                    onPressed: working
+                        ? null
+                        : () => runAction(
+                            c,
+                            () => state.chooseLanguage(
+                              c.hindi ? 'English' : 'Hindi',
+                            ),
+                          ),
                   ),
-                ),
+                ],
               ),
               FarmArt(
-                height: 154,
+                height: 160,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -115,9 +153,9 @@ class _AuthPageState extends State<AuthPage> {
                   ],
                 ),
               ),
-              const SizedBox(height: 26),
+              const SizedBox(height: 20),
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 260),
+                duration: motion(c, 260),
                 child: Align(
                   key: ValueKey(mode),
                   alignment: Alignment.centerLeft,
@@ -144,6 +182,7 @@ class _AuthPageState extends State<AuthPage> {
               const SizedBox(height: 22),
               TextField(
                 controller: email,
+                textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.email],
                 keyboardType: TextInputType.emailAddress,
                 decoration: InputDecoration(
@@ -185,31 +224,47 @@ class _AuthPageState extends State<AuthPage> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: () => change(AuthMode.forgot),
+                    onPressed: working ? null : () => change(AuthMode.forgot),
                     child: Text(c.l.forgot),
                   ),
                 )
               else
                 gap,
-              ActionButton(action, Icons.arrow_forward_rounded, submit),
-              if (auth) ...[
+              ActionButton(
+                action,
+                Icons.arrow_forward_rounded,
+                working ? null : () => authenticate(submit),
+              ),
+              if (auth &&
+                  !kIsWeb &&
+                  defaultTargetPlatform == TargetPlatform.android) ...[
                 gap,
                 ActionButton(
                   c.l.google,
                   Icons.account_circle_outlined,
-                  state.google,
+                  working ? null : () => authenticate(state.google),
                   outlined: true,
                 ),
               ],
               small,
               TextButton(
-                onPressed: () =>
-                    change(login ? AuthMode.signup : AuthMode.login),
+                onPressed: working
+                    ? null
+                    : () => change(login ? AuthMode.signup : AuthMode.login),
                 child: Text(login ? c.l.newUser : c.l.backLogin),
               ),
+              if (serverSelectable)
+                TextButton.icon(
+                  onPressed: working ? null : serverSettings,
+                  icon: const Icon(Icons.dns_outlined, size: 16),
+                  label: Text(
+                    Uri.parse(state.api.endpoint).authority,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               if (mode == AuthMode.forgot)
                 TextButton(
-                  onPressed: () => change(AuthMode.reset),
+                  onPressed: working ? null : () => change(AuthMode.reset),
                   child: Text(c.l.haveCode),
                 ),
             ],
@@ -218,6 +273,76 @@ class _AuthPageState extends State<AuthPage> {
       ),
     );
   }
+}
+
+class _ServerSettings extends StatefulWidget {
+  final FarmState state;
+  const _ServerSettings(this.state);
+  @override
+  State<_ServerSettings> createState() => _ServerSettingsState();
+}
+
+class _ServerSettingsState extends State<_ServerSettings> {
+  late final input = TextEditingController(text: widget.state.api.endpoint);
+  String? error;
+  bool busy = false;
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) => PopScope(
+    canPop: !busy,
+    child: AlertDialog(
+      scrollable: true,
+      title: Text(c.l.selectServer),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(c.l.serverHint),
+          gap,
+          TextField(
+            controller: input,
+            enabled: !busy,
+            autocorrect: false,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(
+              labelText: c.l.serverUrl,
+              errorText: error,
+              errorMaxLines: 5,
+            ),
+          ),
+          TextButton(
+            onPressed: busy ? null : () => input.text = apiUrl,
+            child: Text(c.l.otherServer),
+          ),
+          ActionButton(c.l.checkServer, Icons.link_rounded, () async {
+            setState(() {
+              busy = true;
+              error = null;
+            });
+            try {
+              await widget.state.configureServer(input.text);
+              if (c.mounted) Navigator.pop(c, true);
+            } on ApiError catch (e) {
+              if (c.mounted) setState(() => error = c.message(e.message));
+            } finally {
+              if (mounted) setState(() => busy = false);
+            }
+          }),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: busy ? null : () => Navigator.pop(c),
+          child: Text(c.l.cancel),
+        ),
+      ],
+    ),
+  );
 }
 
 class LanguagePicker extends StatelessWidget {
@@ -306,163 +431,184 @@ class _WelcomeState extends State<Welcome> {
   Widget build(BuildContext c) {
     final text = Theme.of(c).textTheme;
     final state = c.watch<FarmState>();
-    return Scaffold(
-      body: SafeArea(
-        child: Frame(
-          ListView(
-            padding: const EdgeInsets.all(22),
-            children: [
-              Row(
-                children: [
-                  if (step > 0)
-                    IconButton(
-                      onPressed: () => setState(() => step--),
-                      icon: const Icon(Icons.arrow_back_rounded),
-                    ),
-                  Expanded(
-                    child: Text(
-                      c.l.setupStep(step + 1),
-                      style: text.titleMedium,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: state.saving
-                        ? null
-                        : () => runAction(c, () => finish(skip: true)),
-                    child: Text(c.l.skipSetup),
-                  ),
-                ],
-              ),
-              small,
-              TweenAnimationBuilder<double>(
-                duration: const Duration(milliseconds: 340),
-                tween: Tween(end: (step + 1) / 3),
-                builder: (_, v, child) => LinearProgressIndicator(
-                  value: v,
-                  borderRadius: curve,
-                  minHeight: 6,
-                  color: fresh,
-                ),
-              ),
-              gap,
-              const FarmArt(
-                height: 134,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: AgroMark(size: 72, tile: false),
-                ),
-              ),
-              const SizedBox(height: 26),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 300),
-                transitionBuilder: (child, a) => SlideTransition(
-                  position: Tween(
-                    begin: const Offset(.08, 0),
-                    end: Offset.zero,
-                  ).animate(a),
-                  child: FadeTransition(opacity: a, child: child),
-                ),
-                child: Column(
-                  key: ValueKey(step),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+    return PopScope(
+      canPop: step == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && step > 0 && !state.saving) setState(() => step--);
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Frame(
+            ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.all(22),
+              children: [
+                Row(
                   children: [
-                    Text(
-                      [c.l.intro, c.l.where, c.l.growing][step],
-                      style: text.headlineMedium,
+                    if (step > 0)
+                      IconButton(
+                        onPressed: () => setState(() => step--),
+                        icon: const Icon(Icons.arrow_back_rounded),
+                      ),
+                    Expanded(
+                      child: Text(
+                        c.l.setupStep(step + 1),
+                        style: text.titleMedium,
+                      ),
                     ),
-                    small,
-                    Text(
-                      [c.l.introHint, c.l.whereHint, c.l.growingHint][step],
-                      style: TextStyle(color: muted(c)),
+                    TextButton(
+                      onPressed: state.saving
+                          ? null
+                          : () => runAction(c, () => finish(skip: true)),
+                      child: Text(c.l.skipSetup),
                     ),
-                    gap,
-                    if (step == 0) ...[
-                      TextField(
-                        controller: name,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: InputDecoration(labelText: c.l.yourName),
-                      ),
-                      gap,
-                      LanguagePicker(
-                        state.language,
-                        (v) => runAction(c, () => state.chooseLanguage(v)),
-                      ),
-                    ],
-                    if (step == 1) ...[
-                      TextField(
-                        controller: location,
-                        decoration: InputDecoration(
-                          labelText: c.l.location,
-                          helperText: c.l.townHint,
-                          helperMaxLines: 3,
-                          prefixIcon: Icon(Icons.place_outlined),
-                        ),
-                      ),
-                      gap,
-                      TextField(
-                        controller: size,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: c.l.farmSize,
-                          suffixText: c.l.acres,
-                        ),
-                      ),
-                    ],
-                    if (step == 2) ...[
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          for (final name in [
-                            'Tomato',
-                            'Potato',
-                            'Bell pepper',
-                            'Rice',
-                            'Wheat',
-                            'Maize',
-                            'Beans',
-                          ])
-                            FilterChip(
-                              label: Text(c.crop(name)),
-                              selected: crops.contains(name),
-                              onSelected: (value) => setState(() {
-                                if (value) {
-                                  crops.add(name);
-                                } else {
-                                  crops.remove(name);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                      gap,
-                      TextField(
-                        controller: other,
-                        decoration: InputDecoration(labelText: c.l.otherCrops),
-                      ),
-                    ],
                   ],
                 ),
-              ),
-              const SizedBox(height: 26),
-              ActionButton(
-                step == 2 ? c.l.openDashboard : c.l.nextStep,
-                Icons.arrow_forward,
-                () async {
-                  if (step < 2) {
-                    setState(() => step++);
-                  } else {
-                    await finish();
-                  }
-                },
-              ),
-              small,
-              Center(
-                child: Text(c.l.optional, style: TextStyle(color: muted(c))),
-              ),
-            ],
+                small,
+                TweenAnimationBuilder<double>(
+                  duration: motion(c, 340),
+                  tween: Tween(end: (step + 1) / 3),
+                  builder: (_, v, child) => LinearProgressIndicator(
+                    value: v,
+                    borderRadius: curve,
+                    minHeight: 6,
+                    color: fresh,
+                  ),
+                ),
+                gap,
+                FarmArt(
+                  height: 134,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedSwitcher(
+                      duration: motion(c),
+                      child: Icon(
+                        [
+                          Icons.waving_hand_rounded,
+                          Icons.location_on_rounded,
+                          Icons.eco_rounded,
+                        ][step],
+                        key: ValueKey(step),
+                        color: lime,
+                        size: 58,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                AnimatedSwitcher(
+                  duration: motion(c, 300),
+                  transitionBuilder: (child, a) => SlideTransition(
+                    position: Tween(
+                      begin: const Offset(.08, 0),
+                      end: Offset.zero,
+                    ).animate(a),
+                    child: FadeTransition(opacity: a, child: child),
+                  ),
+                  child: Column(
+                    key: ValueKey(step),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        [c.l.intro, c.l.where, c.l.growing][step],
+                        style: text.headlineMedium,
+                      ),
+                      small,
+                      Text(
+                        [c.l.introHint, c.l.whereHint, c.l.growingHint][step],
+                        style: TextStyle(color: muted(c)),
+                      ),
+                      gap,
+                      if (step == 0) ...[
+                        TextField(
+                          controller: name,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: InputDecoration(labelText: c.l.yourName),
+                        ),
+                        gap,
+                        LanguagePicker(
+                          state.language,
+                          (v) => runAction(c, () => state.chooseLanguage(v)),
+                        ),
+                      ],
+                      if (step == 1) ...[
+                        TextField(
+                          controller: location,
+                          decoration: InputDecoration(
+                            labelText: c.l.location,
+                            helperText: c.l.townHint,
+                            helperMaxLines: 3,
+                            prefixIcon: Icon(Icons.place_outlined),
+                          ),
+                        ),
+                        gap,
+                        TextField(
+                          controller: size,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: c.l.farmSize,
+                            suffixText: c.l.acres,
+                          ),
+                        ),
+                      ],
+                      if (step == 2) ...[
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            for (final name in [
+                              'Tomato',
+                              'Potato',
+                              'Bell pepper',
+                              'Rice',
+                              'Wheat',
+                              'Maize',
+                              'Beans',
+                            ])
+                              FilterChip(
+                                label: Text(c.crop(name)),
+                                selected: crops.contains(name),
+                                onSelected: (value) => setState(() {
+                                  if (value) {
+                                    crops.add(name);
+                                  } else {
+                                    crops.remove(name);
+                                  }
+                                }),
+                              ),
+                          ],
+                        ),
+                        gap,
+                        TextField(
+                          controller: other,
+                          decoration: InputDecoration(
+                            labelText: c.l.otherCrops,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                ActionButton(
+                  step == 2 ? c.l.openDashboard : c.l.nextStep,
+                  Icons.arrow_forward,
+                  () async {
+                    if (step < 2) {
+                      setState(() => step++);
+                    } else {
+                      await finish();
+                    }
+                  },
+                ),
+                small,
+                Center(
+                  child: Text(c.l.optional, style: TextStyle(color: muted(c))),
+                ),
+              ],
+            ),
           ),
         ),
       ),

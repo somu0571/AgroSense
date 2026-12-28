@@ -17,12 +17,34 @@ const languages = ['English', 'Hindi'];
 const googleId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
 const usePush = bool.fromEnvironment('ENABLE_FCM');
 const _configuredApiUrl = String.fromEnvironment('API_URL');
+bool get serverSelectable =>
+    _configuredApiUrl.isEmpty &&
+    !kIsWeb &&
+    defaultTargetPlatform == TargetPlatform.android;
+
+String validatedEndpoint(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment ||
+      !(uri.scheme == 'https' ||
+          (uri.scheme == 'http' &&
+              ['127.0.0.1', '10.0.2.2', 'localhost'].contains(uri.host)))) {
+    throw ApiError('Invalid server address.');
+  }
+  return uri.toString().replaceFirst(RegExp(r'/+$'), '');
+}
+
 String get apiUrl {
   if (_configuredApiUrl.isNotEmpty) {
     return _configuredApiUrl.replaceFirst(RegExp(r'/+$'), '');
   }
   return !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-      ? 'http://10.0.2.2:3000'
+      ? kReleaseMode
+            ? 'http://127.0.0.1:3000'
+            : 'http://10.0.2.2:3000'
       : 'http://localhost:3000';
 }
 
@@ -36,6 +58,7 @@ class ApiError implements Exception {
 
 class Api {
   String? token;
+  String endpoint = apiUrl;
   final http.Client client;
   Api([http.Client? client]) : client = client ?? http.Client();
   Future<dynamic> call(
@@ -44,7 +67,7 @@ class Api {
     Json? body,
     XFile? photo,
   }) async {
-    final uri = Uri.parse('$apiUrl$path');
+    final uri = Uri.parse('$endpoint$path');
     try {
       final http.BaseRequest req;
       if (photo != null) {
@@ -78,6 +101,7 @@ class Api {
         }
         req = request;
       }
+      req.followRedirects = false;
       if (token != null) req.headers['Authorization'] = 'Bearer $token';
       final response = await client
           .send(req)
@@ -86,6 +110,9 @@ class Api {
             Duration(seconds: photo == null && path != '/chat' ? 18 : 55),
           );
       if (response.statusCode == 204) return null;
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        throw ApiError('Unexpected server response.', 502);
+      }
       if (response.statusCode == 200 &&
           response.headers['content-type']?.startsWith('image/jpeg') == true) {
         return response.bodyBytes;
@@ -93,7 +120,9 @@ class Api {
       final result = jsonDecode(utf8.decode(response.bodyBytes));
       if (response.statusCode >= 400) {
         throw ApiError(
-          result['error'] ?? 'Request failed',
+          result is Json && result['error'] is String
+              ? result['error']
+              : 'Request failed',
           response.statusCode,
         );
       }
@@ -153,10 +182,41 @@ class Cache {
   }
 }
 
+class GoogleAccountPicker {
+  String? _audience;
+  final _google = GoogleSignIn.instance;
+  Future<String> authenticate(String audience) async {
+    if (_audience != audience) {
+      await _google.initialize(serverClientId: audience);
+      _audience = audience;
+    }
+    if (!_google.supportsAuthenticate()) {
+      throw ApiError('Google sign-in is not configured.', 503);
+    }
+    final account = await _google.authenticate();
+    final token = account.authentication.idToken;
+    if (token == null || token.isEmpty) {
+      throw ApiError('Invalid Google sign-in.', 401);
+    }
+    return token;
+  }
+
+  Future<void> clear() async {
+    if (_audience == null) return;
+    try {
+      await _google.signOut();
+    } catch (_) {
+      // Revocation of the Express session must not depend on Play Services.
+    }
+  }
+}
+
 class FarmState extends ChangeNotifier {
-  FarmState({Api? api, Cache? cache})
+  FarmState({Api? api, Cache? cache, GoogleAccountPicker? identity})
     : api = api ?? Api(),
+      identity = identity ?? GoogleAccountPicker(),
       cache = cache ?? Cache();
+  final GoogleAccountPicker identity;
   final Api api;
   final Cache cache;
   bool loading = true, dark = false, offline = false, busy = false;
@@ -231,7 +291,46 @@ class FarmState extends ChangeNotifier {
   Timer? _sync;
   StreamSubscription<String>? _tokens;
   StreamSubscription<RemoteMessage>? _messages;
-  Future<void>? _googleInit;
+  final _thumbnails = <String, Future<Uint8List>>{};
+  Future<Uint8List> image(String id, {bool thumb = false}) async {
+    Future<Uint8List> fetch() async =>
+        await api.call('/scans/$id/image?thumbnail=${thumb ? 1 : 0}')
+            as Uint8List;
+    if (!thumb) return fetch();
+    final existing = _thumbnails.remove(id);
+    final data = _thumbnails[id] = existing ?? fetch();
+    if (_thumbnails.length > 32) _thumbnails.remove(_thumbnails.keys.first);
+    try {
+      return await data;
+    } catch (_) {
+      if (identical(_thumbnails[id], data)) _thumbnails.remove(id);
+      rethrow;
+    }
+  }
+
+  Future<void> configureServer(String value) async {
+    if (!serverSelectable || user != null || api.token != null) {
+      throw ApiError('Invalid server address.');
+    }
+    final address = validatedEndpoint(value);
+    final probe = Api()..endpoint = address;
+    try {
+      final result = await probe.call('/health');
+      if (result is! Json || result['ok'] != true) {
+        throw ApiError('Unexpected server response.');
+      }
+    } finally {
+      probe.client.close();
+    }
+    if (user != null || api.token != null) {
+      throw ApiError('Your session changed.');
+    }
+    await cache.secure.write(key: 'endpoint', value: address);
+    api.endpoint = address;
+    problem = null;
+    notifyListeners();
+  }
+
   int _generation = 0;
   Json? get farm =>
       farms.where((f) => f['_id'] == selected).firstOrNull ?? farms.firstOrNull;
@@ -243,10 +342,16 @@ class FarmState extends ChangeNotifier {
       await cache.open();
       language = await cache.secure.read(key: 'language') ?? 'English';
       dark = await cache.secure.read(key: 'theme') == 'dark';
+      if (serverSelectable) {
+        api.endpoint = validatedEndpoint(
+          await cache.secure.read(key: 'endpoint') ?? apiUrl,
+        );
+      }
       final session = await cache.secure.read(key: 'session');
       if (session != null) {
         final saved = jsonDecode(session);
-        final data = await cache.load(saved['id']);
+        final sameServer = (saved['endpoint'] ?? apiUrl) == api.endpoint;
+        final data = sameServer ? await cache.load(saved['id']) : null;
         if (data != null) {
           api.token = saved['token'];
           user = data['user'];
@@ -266,6 +371,8 @@ class FarmState extends ChangeNotifier {
             forecast = data['forecast'];
           }
           offline = true;
+        } else {
+          await cache.secure.delete(key: 'session');
         }
       }
     } catch (_) {
@@ -287,6 +394,7 @@ class FarmState extends ChangeNotifier {
   Future<void> persist() async {
     if (user == null) return;
     await cache.save(user!['_id'], {
+      'endpoint': api.endpoint,
       'user': user,
       'pendingLanguage': _pendingLanguage,
       'farms': farms,
@@ -313,7 +421,10 @@ class FarmState extends ChangeNotifier {
   Future<void> signIn(String path, Json values) async {
     final data = await api.call('/auth/$path', method: 'POST', body: values);
     final String owner = data['user']['_id'];
-    final old = await cache.load(owner);
+    final snapshot = await cache.load(owner);
+    final old = (snapshot?['endpoint'] ?? apiUrl) == api.endpoint
+        ? snapshot
+        : null;
     _generation++;
     user = data['user'];
     _pendingLanguage = _languageChosen || old?['pendingLanguage'] == true;
@@ -332,23 +443,37 @@ class FarmState extends ChangeNotifier {
     await persist();
     await cache.secure.write(
       key: 'session',
-      value: jsonEncode({'id': owner, 'token': api.token}),
+      value: jsonEncode({
+        'id': owner,
+        'token': api.token,
+        'endpoint': api.endpoint,
+      }),
     );
     await sync();
     unawaited(registerPush());
   }
 
   Future<void> google() async {
-    if (googleId.isEmpty) {
-      throw ApiError(
-        'Configure a Google web client ID to sign in with Google.',
-        503,
-      );
+    final config = googleId.isEmpty ? await api.call('/auth/config') : null;
+    final audience = googleId.isEmpty
+        ? (config is Json ? config['googleWebClientId'] : null)
+        : googleId.trim();
+    if (audience is! String ||
+        !RegExp(r'^[\w-]+\.apps\.googleusercontent\.com$').hasMatch(audience)) {
+      throw ApiError('Google sign-in is not configured.', 503);
     }
-    final google = GoogleSignIn.instance;
-    await (_googleInit ??= google.initialize(serverClientId: googleId));
-    final account = await google.authenticate();
-    await signIn('google', {'idToken': account.authentication.idToken});
+    try {
+      final token = await identity.authenticate(audience);
+      await signIn('google', {'idToken': token});
+    } on GoogleSignInException catch (error) {
+      throw ApiError(switch (error.code) {
+        GoogleSignInExceptionCode.canceled => 'Google sign-in canceled.',
+        GoogleSignInExceptionCode.clientConfigurationError ||
+        GoogleSignInExceptionCode.providerConfigurationError =>
+          'Google sign-in is not configured.',
+        _ => 'Google sign-in interrupted.',
+      });
+    }
   }
 
   Future<void> registerPush() async {
@@ -402,6 +527,8 @@ class FarmState extends ChangeNotifier {
       } catch (_) {}
     }
     pushToken = null;
+    _thumbnails.clear();
+    await identity.clear();
     await cache.secure.delete(key: 'session');
     if (owner != null && (!expired || delete)) await cache.clear(owner);
     user = null;
@@ -567,6 +694,7 @@ class FarmState extends ChangeNotifier {
 
   Future<void> deleteFarm(String id) async {
     await api.call('/farms/$id', method: 'DELETE');
+    _thumbnails.clear();
     weatherByFarm.remove(id);
     scans.removeWhere((r) => r['farm'] == id);
     farms.removeWhere((f) => f['_id'] == id);
@@ -638,6 +766,7 @@ class FarmState extends ChangeNotifier {
     );
     if (current != _generation) return;
     if (result == null) {
+      _thumbnails.clear();
       scans.removeWhere(
         (r) => r['_id'] == item['_id'] || r['parent'] == item['_id'],
       );

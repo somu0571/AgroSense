@@ -11,6 +11,7 @@ mobile/lib/l10n/generated/
 *.pyc
 *.log
 artifacts/
+/build/
 pytest-cache-files-*/
 mobile/android/build/
 mobile/android/.kotlin/
